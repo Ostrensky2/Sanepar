@@ -1,0 +1,237 @@
+import { digest } from "../tape/canonical";
+
+/**
+ * Contrato "yvae-biolog/1": como cada amostra de campo do Yva'e chega ao Biolog.
+ *
+ * Um item = uma amostra, com tudo o que antes era digitado no Biolog na entrada da
+ * amostra: código da etiqueta, tipo, conservação, profundidade, volume, e o contexto
+ * da coleta (campanha, ponto, data, hora, coordenadas, equipe, condições) com os
+ * parâmetros ambientais medidos no ponto (pH, oxigênio dissolvido, temperatura...).
+ * Funções puras: nada aqui consulta rede ou banco.
+ */
+
+export const CONTRACT = "yvae-biolog/1";
+export const CONSUMER = "biolog";
+export const HASH_VERSION = "yvae-canonical-json/1";
+
+export const RECEIPT_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio"] as const;
+export type ReceiptState = (typeof RECEIPT_STATES)[number];
+
+type Row = Record<string, unknown>;
+
+/** Linha bruta devolvida pelas funções biolog_sample_queue / biolog_sample_rows. */
+export type SourceRow = {
+  sample: Row;
+  entry: Row | null;
+  readings: Row[] | null;
+  sourceUpdatedAt: string | null;
+  handoff: {
+    state: ReceiptState;
+    contentHash: string;
+    consumerSampleId: string | null;
+    consumerCode: string | null;
+    reason: string | null;
+    firstReceiptAt: string;
+    lastReceiptAt: string;
+    checkedAt: string | null;
+  } | null;
+};
+
+export type SamplePayload = {
+  sample: {
+    code: string;
+    projectCode: string;
+    /** water, blank, plankton, soil, air, tissue (como no Yva'e). */
+    type: string;
+    /** BRANCO para o branco de campo; AMOSTRA para as demais. */
+    category: "AMOSTRA" | "BRANCO";
+    sequence: number;
+    /** Metros; 0 = superfície; null = não informada. */
+    depthM: number | null;
+    quantity: number | null;
+    quantityUnit: string;
+    specification: string | null;
+    conservation: string;
+    /** Texto do conservante quando a conservação é "OUTRO". */
+    preservative: string | null;
+    packaging: string | null;
+    boxPosition: string | null;
+  };
+  collection: {
+    fieldRecordId: string;
+    campaignId: string | null;
+    campaignName: string | null;
+    campaignDay: number | null;
+    /** AAAA-MM-DD */
+    date: string | null;
+    /** HH:MM, hora da coleta no ponto. */
+    time: string | null;
+    /** Quando a equipe tocou "Iniciar coleta" (ISO), se tocou. */
+    startedAt: string | null;
+    point: { sia: string | null; name: string | null; municipality: string | null };
+    latitude: number | null;
+    longitude: number | null;
+    /** De onde veio a coordenada (gps, planejada...). */
+    coordinateSource: string | null;
+    gpsAccuracyM: number | null;
+    executionStatus: string | null;
+    relocationReason: string | null;
+    team: { name: string | null; members: string[] };
+    waterConditions: string[];
+    weather: string | null;
+    accessibility: string | null;
+    occurrence: { has: boolean | null; type: string | null; description: string | null };
+  };
+  /** Parâmetros ambientais medidos no ponto (todas as profundidades). */
+  parameters: Array<{
+    parameterId: string;
+    label: string | null;
+    value: number | null;
+    unit: string | null;
+    depthM: number | null;
+    measuredTime: string | null;
+    equipment: string | null;
+    /** Coluna correspondente na planilha antiga do Biolog, quando existe (ex.: pH). */
+    biologColumn: string | null;
+  }>;
+  /** Fotos do ponto: só a referência; o arquivo não vai nesta versão. */
+  photos: Array<{ bucket: string | null; path: string | null; caption: string | null; fileName: string | null; uploadedAt: string | null }>;
+};
+
+export type QueueItem = {
+  sourceId: string;
+  sampleCode: string;
+  hashVersion: typeof HASH_VERSION;
+  contentHash: string;
+  sourceUpdatedAt: string | null;
+  /** Último recibo deste destino, quando a amostra volta por ter mudado depois dele. */
+  previousReceipt: { state: ReceiptState; contentHash: string; consumerCode: string | null; at: string } | null;
+  payload: SamplePayload;
+};
+
+const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+const number = (value: unknown): number | null => {
+  const parsed = typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : value;
+  return typeof parsed === "number" && Number.isFinite(parsed) ? (Object.is(parsed, -0) ? 0 : parsed) : null;
+};
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+const rows = (value: unknown): Row[] =>
+  Array.isArray(value) ? value.filter((item): item is Row => Boolean(item) && typeof item === "object" && !Array.isArray(item)) : [];
+
+export function buildPayload(row: SourceRow): SamplePayload {
+  const s = row.sample;
+  const e = row.entry ?? {};
+  return {
+    sample: {
+      code: String(s.sample_code),
+      projectCode: String(s.project_code),
+      type: String(s.sample_type),
+      category: s.sample_type === "blank" ? "BRANCO" : "AMOSTRA",
+      sequence: number(s.sequence) ?? 0,
+      depthM: number(s.depth_m),
+      quantity: number(s.quantity),
+      quantityUnit: String(s.quantity_unit ?? ""),
+      specification: text(s.specification),
+      conservation: String(s.conservation),
+      preservative: text(s.preservative),
+      packaging: text(s.packaging),
+      boxPosition: text(s.box_position),
+    },
+    collection: {
+      fieldRecordId: String(s.entry_id),
+      campaignId: text(e.campaign_id),
+      campaignName: text(e.campaign_name),
+      campaignDay: number(e.campaign_day),
+      date: text(e.entry_date)?.slice(0, 10) ?? null,
+      time: text(e.collection_time)?.slice(0, 5) ?? null,
+      startedAt: text(e.collection_started_at),
+      point: { sia: text(e.sia), name: text(e.location_name), municipality: text(e.municipality) },
+      latitude: number(e.latitude),
+      longitude: number(e.longitude),
+      coordinateSource: text(e.coordinate_source),
+      gpsAccuracyM: number(e.gps_accuracy_m),
+      executionStatus: text(e.execution_status),
+      relocationReason: text(e.relocation_reason),
+      // O campo "Equipe" do registro de campo grava em created_by_name; a equipe estruturada quase nunca vem.
+      team: { name: text(e.field_team_name) ?? text(e.created_by_name), members: strings(e.field_team_members) },
+      waterConditions: strings(e.water_visual_conditions),
+      weather: text(e.weather_conditions),
+      accessibility: text(e.point_accessibility),
+      occurrence: {
+        has: typeof e.has_occurrence === "boolean" ? e.has_occurrence : null,
+        type: text(e.occurrence_type),
+        description: text(e.occurrence_description),
+      },
+    },
+    parameters: rows(row.readings).map((reading) => ({
+      parameterId: String(reading.parameter_id),
+      label: text(reading.label),
+      value: number(reading.value),
+      unit: text(reading.unit) ?? text(reading.catalog_unit),
+      depthM: number(reading.depth_m),
+      measuredTime: text(reading.measured_time),
+      equipment: text(reading.equipment),
+      biologColumn: text(reading.biolog_column),
+    })),
+    photos: rows(e.photos).map((photo) => ({
+      bucket: text(photo.bucket),
+      path: text(photo.path),
+      caption: text(photo.caption),
+      fileName: text(photo.fileName),
+      uploadedAt: text(photo.uploadedAt),
+    })),
+  };
+}
+
+export function buildItem(row: SourceRow): QueueItem {
+  const payload = buildPayload(row);
+  const handoff = row.handoff;
+  return {
+    sourceId: String(row.sample.id),
+    sampleCode: payload.sample.code,
+    hashVersion: HASH_VERSION,
+    contentHash: digest(payload),
+    sourceUpdatedAt: row.sourceUpdatedAt,
+    previousReceipt: handoff
+      ? { state: handoff.state, contentHash: handoff.contentHash, consumerCode: handoff.consumerCode, at: handoff.lastReceiptAt }
+      : null,
+    payload,
+  };
+}
+
+/** Já tem recibo (que não seja recusa) deste conteúdo exato: não precisa voltar para a fila. */
+export const unchangedSinceReceipt = (item: QueueItem) =>
+  Boolean(item.previousReceipt && item.previousReceipt.state !== "recusada" && item.previousReceipt.contentHash === item.contentHash);
+
+export type ReceiptInput = {
+  sourceId: string;
+  contentHash: string;
+  state: ReceiptState;
+  consumerSampleId: string | null;
+  consumerCode: string | null;
+  reason: string | null;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const optional = (value: unknown, max: number): string | null | undefined => {
+  if (value === undefined || value === null || value === "") return null;
+  return typeof value === "string" && value.length <= max ? value : undefined;
+};
+
+/** Valida um recibo enviado pelo Biolog; null = inválido. */
+export function parseReceipt(raw: unknown): ReceiptInput | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Row;
+  const allowed = ["sourceId", "contentHash", "state", "consumerSampleId", "consumerCode", "reason"];
+  if (Object.keys(r).some((key) => !allowed.includes(key))) return null;
+  const consumerSampleId = optional(r.consumerSampleId, 120);
+  const consumerCode = optional(r.consumerCode, 120);
+  const reason = optional(r.reason, 500);
+  if (typeof r.sourceId !== "string" || !UUID.test(r.sourceId)) return null;
+  if (typeof r.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(r.contentHash)) return null;
+  if (!RECEIPT_STATES.includes(r.state as ReceiptState)) return null;
+  if (consumerSampleId === undefined || consumerCode === undefined || reason === undefined) return null;
+  if ((r.state === "recusada" || r.state === "divergente") && !reason) return null;
+  return { sourceId: r.sourceId, contentHash: r.contentHash, state: r.state as ReceiptState, consumerSampleId, consumerCode, reason };
+}

@@ -3,7 +3,7 @@
  * (rota /api/field-diary/samples). As regras ficam em lib/field-samples.
  */
 
-import { type FieldSample, type SampleCodeConflict, type SampleInput } from "@/lib/field-samples";
+import { type BiologStatus, type FieldSample, type SampleCodeConflict, type SampleInput } from "@/lib/field-samples";
 import { conservationTypes, isSampleTypeId } from "@/lib/field-standard";
 import { isTransientStatus } from "@/lib/field-diary";
 
@@ -173,10 +173,28 @@ export function readSamples(value: unknown): FieldSample[] {
       packaging: typeof raw.packaging === "string" ? raw.packaging : "",
       boxPosition: typeof raw.boxPosition === "string" ? raw.boxPosition : "",
       exportedAt: typeof raw.exportedAt === "string" && raw.exportedAt ? raw.exportedAt : null,
+      biolog: readBiologStatus(raw.biolog),
     });
   }
 
   return samples;
+}
+
+const BIOLOG_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio"] as const;
+
+/** Situação no Biolog que a rota manda junto com a amostra; sem ela a tela não mostra o selo nem trava a retirada. */
+function readBiologStatus(value: unknown): BiologStatus | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const state = BIOLOG_STATES.find((option) => option === raw.state);
+  if (!state || typeof raw.at !== "string") return null;
+  return {
+    state,
+    at: raw.at,
+    consumerCode: typeof raw.consumerCode === "string" ? raw.consumerCode : null,
+    reason: typeof raw.reason === "string" ? raw.reason : null,
+    changedSinceReceipt: raw.changedSinceReceipt === true,
+  };
 }
 
 function readConflicts(value: unknown): SampleCodeConflict[] {

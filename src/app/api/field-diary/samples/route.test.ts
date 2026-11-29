@@ -13,11 +13,17 @@ const db = vi.hoisted(() => ({
   changeLog: [] as Array<Record<string, unknown>>,
   samplesTableMissing: false,
   upsertError: null as { code: string; message: string } | null,
+  /** Recibos do Biolog (função biolog_handoffs_for_entries); null = função ausente no banco. */
+  handoffs: null as Array<Record<string, unknown>> | null,
 }));
 
 vi.mock("@/lib/api-auth", () => ({ requireApiSession: db.auth }));
 vi.mock("@/lib/supabase", () => ({
   createOptionalSupabaseClient: () => ({
+    rpc: async (name: string) =>
+      name === "biolog_handoffs_for_entries" && db.handoffs
+        ? { data: db.handoffs.map((row) => ({ ...row })), error: null }
+        : { data: null, error: { code: "PGRST202", message: "function not found" } },
     from: (table: string) => {
       const rowsOf = () =>
         table === "field_diary_samples" ? db.samples : table === "field_diary_entries" ? db.entries : db.changeLog;
@@ -173,6 +179,7 @@ beforeEach(() => {
   db.changeLog = [];
   db.samplesTableMissing = false;
   db.upsertError = null;
+  db.handoffs = null;
 });
 
 describe("GET /api/field-diary/samples", () => {
@@ -197,6 +204,19 @@ describe("GET /api/field-diary/samples", () => {
     ]);
     expect(payload.samples[0]).toMatchObject({ depthM: 0, quantity: 1000, quantityUnit: "mL", boxPosition: "A1", entryId: ENTRY });
     expect(payload.samples[2].quantity).toBeNull();
+  });
+
+  it("mostra a situação de cada amostra no Biolog quando o recibo existe", async () => {
+    db.samples = [savedRow(1, { exported_at: "2026-11-29T10:00:00.000Z" }), savedRow(2)];
+    db.handoffs = [
+      { sampleId: id(1), state: "registrada", consumerCode: "YVA-0136-071126-0905-AG1", reason: null, lastReceiptAt: "2026-11-29T10:00:00.000Z", changedSinceReceipt: false },
+    ];
+
+    const response = await GET(new Request(`https://example.test/api/field-diary/samples?entryId=${ENTRY}`));
+    const payload = await response.json();
+
+    expect(payload.samples[0].biolog).toMatchObject({ state: "registrada", at: "2026-11-29T10:00:00.000Z" });
+    expect(payload.samples[1].biolog).toBeNull();
   });
 
   it("diz quais amostras já saíram na planilha do Biolog", async () => {
@@ -529,6 +549,31 @@ describe("PUT /api/field-diary/samples", () => {
       old_value: "YVA-0136-071126-0905-AG1, YVA-0136-071126-0905-AG2",
       new_value: "YVA-0136-071126-0905-AG2",
     });
+  });
+
+  it("amostra que já está no Biolog não pode ser retirada, e nada muda", async () => {
+    db.samples = [savedRow(1, { exported_at: "2026-11-29T10:00:00.000Z" }), savedRow(2)];
+    db.handoffs = [
+      { sampleId: id(1), state: "registrada", consumerCode: null, reason: null, lastReceiptAt: "2026-11-29T10:00:00.000Z", changedSinceReceipt: false },
+    ];
+
+    const response = await put(body({ samples: [sample(2)], removedIds: [id(1)] }));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toContain("já está no Biolog");
+    expect(codes()).toEqual(["YVA-0136-071126-0905-AG1", "YVA-0136-071126-0905-AG2"]);
+  });
+
+  it("amostra recusada pelo Biolog ainda pode ser retirada", async () => {
+    db.samples = [savedRow(1), savedRow(2)];
+    db.handoffs = [
+      { sampleId: id(1), state: "recusada", consumerCode: null, reason: "Campanha sem correspondente", lastReceiptAt: "2026-11-29T10:00:00.000Z", changedSinceReceipt: false },
+    ];
+
+    const response = await put(body({ samples: [sample(2)], removedIds: [id(1)] }));
+
+    expect(response.status).toBe(200);
+    expect(codes()).toEqual(["YVA-0136-071126-0905-AG2"]);
   });
 
   it("registro sem hora da coleta: explica que falta a hora e não grava", async () => {

@@ -84,6 +84,15 @@ export const MAJOR_RELEASES: MajorRelease[] = [
     ],
     updates: [
       {
+        version: "2.1.7",
+        date: "29/11/2026",
+        items: [
+          "Conexão com o Biolog: o Yva'e passa a ter uma fila de amostras de campo que o Biolog busca sozinho, com o código da etiqueta, coordenadas, data e hora da coleta, ponto, equipe, condições e os parâmetros ambientais medidos no ponto. Para cada amostra o Biolog devolve um recibo.",
+          "Diário de campo: cada amostra mostra a situação no Biolog (“No Biolog em dd/mm”, “correção pendente de envio”, “Recusada pelo Biolog”, “Recebida no laboratório”). Amostra que já está no Biolog mantém o código e não pode mais ser apagada no Yva'e.",
+          "A conexão fica desligada até ser ativada. Nenhum dado existente muda.",
+        ],
+      },
+      {
         version: "2.1.6",
         date: "28/11/2026",
         items: [

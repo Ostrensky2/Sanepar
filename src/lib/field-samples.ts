@@ -59,7 +59,45 @@ export type FieldSample = {
    * número dela não mudam mais. Vazio = ainda não exportada.
    */
   exportedAt?: string | null;
+  /** Situação da amostra no Biolog (conexão yvae-biolog/1); ausente = ainda não chegou lá. */
+  biolog?: BiologStatus | null;
 };
+
+/** O que o Biolog respondeu sobre a amostra. */
+export type BiologStatus = {
+  state: "registrada" | "divergente" | "recusada" | "recebida_no_laboratorio";
+  /** Quando chegou o último recibo (ISO). */
+  at: string;
+  /** Código da amostra no Biolog, quando ele informou. */
+  consumerCode: string | null;
+  /** Motivo, para recusada ou divergente. */
+  reason: string | null;
+  /** Algo da amostra ou do ponto mudou depois do recibo: vai de novo para o Biolog como correção. */
+  changedSinceReceipt: boolean;
+};
+
+/** Amostra que está no Biolog não pode ser retirada no Yva'e. */
+export function isInBiolog(status: BiologStatus | null | undefined) {
+  return Boolean(status && status.state !== "recusada");
+}
+
+/** Frase curta para o selo da amostra. */
+export function biologStatusLabel(status: BiologStatus | null | undefined) {
+  if (!status) return "";
+  const on = exportedDateLabel(status.at);
+  const when = on ? ` em ${on}` : "";
+  if (status.changedSinceReceipt && status.state !== "recusada") return `No Biolog${when}; correção pendente de envio`;
+  switch (status.state) {
+    case "registrada":
+      return `No Biolog${when}`;
+    case "recebida_no_laboratorio":
+      return `Recebida no laboratório${when}`;
+    case "divergente":
+      return `No Biolog${when}, com divergência: ${status.reason ?? "o laboratório vai conferir"}`;
+    case "recusada":
+      return `Recusada pelo Biolog${when}: ${status.reason ?? "sem motivo informado"}`;
+  }
+}
 
 /** Amostra como está no formulário: os números ainda são o texto digitado. */
 export type SampleDraft = {
@@ -80,6 +118,8 @@ export type SampleDraft = {
    * exportada, o código dela é o gravado e não acompanha mais a data, a hora e o ponto.
    */
   exportedAt?: string;
+  /** Situação no Biolog, só para mostrar (não é gravada pelo formulário). */
+  biolog?: BiologStatus | null;
 };
 
 /** O que o código da etiqueta leva do registro de campo. */
@@ -94,7 +134,7 @@ export type SampleCodeContext = {
 };
 
 /** Amostra pronta para gravar (o que o aparelho envia para a nuvem). */
-export type SampleInput = Omit<FieldSample, "entryId" | "projectCode" | "exportedAt">;
+export type SampleInput = Omit<FieldSample, "entryId" | "projectCode" | "exportedAt" | "biolog">;
 
 /** Um código que já pertence a outra amostra, com o próximo número livre. */
 export type SampleCodeConflict = {
@@ -370,6 +410,7 @@ export function samplesToDrafts(samples: FieldSample[]): SampleDraft[] {
     boxPosition: sample.boxPosition,
     savedCode: sample.code,
     exportedAt: sample.exportedAt ?? "",
+    biolog: sample.biolog ?? null,
   }));
 }
 

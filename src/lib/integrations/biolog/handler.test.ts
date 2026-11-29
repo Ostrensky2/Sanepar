@@ -1,0 +1,216 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sha256 } from "../tape/canonical";
+import { buildItem, parseReceipt, unchangedSinceReceipt, type SourceRow } from "./protocol";
+
+// Conexão Yva'e → Biolog: fila de amostras com contexto de campo e parâmetros
+// ambientais, recibo conferido pelo hash, cursor assinado e cliente obrigatório.
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase-auth", () => ({ createAuthAdminClient: () => ({ rpc }) }));
+vi.mock("@/lib/api-auth", () => ({ checkRateLimit: async () => ({ allowed: true, unavailable: false }) }));
+
+import { biologHandler, decodeCursor, encodeCursor } from "./handler";
+
+const SECRET = "x".repeat(40);
+const CLIENT = { clientId: "biolog-gia", secretSha256: sha256("segredo-do-biolog"), active: true };
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const basic = (user = "biolog-gia", pass = "segredo-do-biolog") => `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
+
+function row(n: number, overrides: Partial<SourceRow> = {}): SourceRow {
+  return {
+    sample: {
+      id: id(n), entry_id: "e1", sample_code: `YVA-0174-281126-1335-AG${n}`, project_code: "YVA",
+      sample_type: n === 9 ? "blank" : "water", sequence: n, depth_m: 0, quantity: 200, quantity_unit: "mL",
+      specification: null, conservation: "LONGMIRE", preservative: null, packaging: "Criobox", box_position: "A1",
+      created_at: `2026-11-28T16:3${n}:00+00:00`,
+    },
+    entry: {
+      id: "e1", campaign_id: "c4", campaign_name: "4ª Campanha - Primavera 2026", campaign_day: 3,
+      entry_date: "2026-11-28", collection_time: "13:35", collection_started_at: "2026-11-28T16:30:00+00:00",
+      location_name: "Represa do Iraí", sia: "0174", municipality: "Pinhais", latitude: -25.41, longitude: -49.11,
+      coordinate_source: "gps", gps_accuracy_m: 4.2, execution_status: "executado", relocation_reason: null,
+      field_team_name: "Equipe A", field_team_members: ["Rafaela", "Vilmar"], water_visual_conditions: ["turva"],
+      weather_conditions: "nublado", point_accessibility: "fácil", has_occurrence: false, occurrence_type: null,
+      occurrence_description: null, photos: [{ id: "f1", bucket: "photos", path: "c4/0174.jpg", caption: "Margem", fileName: "a.jpg", uploadedAt: "2026-11-28T16:40:00Z" }],
+    },
+    readings: [
+      { id: "r1", parameter_id: "ph", label: "pH", catalog_unit: "", biolog_column: "pH", value: 7.1, unit: "", depth_m: 0, measured_time: "13:40", equipment: "Sonda" },
+      { id: "r2", parameter_id: "dissolved_oxygen", label: "Oxigênio dissolvido", catalog_unit: "mg/L", biolog_column: "Oxigênio Dissolvido", value: 6.8, unit: "mg/L", depth_m: 0, measured_time: "13:40", equipment: "Sonda" },
+      { id: "r3", parameter_id: "water_temperature", label: "Temperatura da água", catalog_unit: "°C", biolog_column: null, value: 21.4, unit: "°C", depth_m: 0, measured_time: "13:40", equipment: null },
+    ],
+    sourceUpdatedAt: "2026-11-28T16:45:00+00:00",
+    handoff: null,
+    ...overrides,
+  };
+}
+
+function route(handlers: Record<string, (args: Record<string, unknown>) => unknown>) {
+  rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "biolog_client_read") return { data: args.p_client_id === CLIENT.clientId ? CLIENT : null, error: null };
+    if (name === "biolog_audit_add") return { data: null, error: null };
+    const handler = handlers[name];
+    if (!handler) return { data: null, error: { message: `inesperado: ${name}` } };
+    return { data: handler(args), error: null };
+  });
+}
+
+const call = (path: string, init: RequestInit = {}) =>
+  biologHandler(new Request(`https://yvae.test/api/integrations/biolog${path}`, {
+    ...init, headers: { authorization: basic(), ...(init.headers as Record<string, string> | undefined) },
+  }));
+
+beforeEach(() => {
+  vi.stubEnv("BIOLOG_INTEGRATION_ENABLED", "true");
+  vi.stubEnv("BIOLOG_INTEGRATION_SECRET", SECRET);
+  vi.stubEnv("APP_ORIGIN", "https://yvae.test");
+  rpc.mockReset();
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("item do contrato yvae-biolog/1", () => {
+  it("leva a amostra, as coordenadas, o horário e os parâmetros ambientais do ponto", () => {
+    const item = buildItem(row(1));
+    expect(item.sampleCode).toBe("YVA-0174-281126-1335-AG1");
+    expect(item.payload.sample).toMatchObject({ category: "AMOSTRA", depthM: 0, quantity: 200, conservation: "LONGMIRE" });
+    expect(item.payload.collection).toMatchObject({
+      date: "2026-11-28", time: "13:35", latitude: -25.41, longitude: -49.11, coordinateSource: "gps", gpsAccuracyM: 4.2,
+      point: { sia: "0174", name: "Represa do Iraí", municipality: "Pinhais" },
+      team: { name: "Equipe A", members: ["Rafaela", "Vilmar"] },
+    });
+    expect(item.payload.parameters.map((p) => [p.label, p.value, p.unit])).toEqual([
+      ["pH", 7.1, null], ["Oxigênio dissolvido", 6.8, "mg/L"], ["Temperatura da água", 21.4, "°C"],
+    ]);
+    expect(item.payload.photos).toEqual([{ bucket: "photos", path: "c4/0174.jpg", caption: "Margem", fileName: "a.jpg", uploadedAt: "2026-11-28T16:40:00Z" }]);
+    expect(item.contentHash).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("usa o campo Equipe do registro quando não há equipe estruturada", () => {
+    const plain = row(2);
+    plain.entry = { ...plain.entry, field_team_name: null, field_team_members: null, created_by_name: "João e Rafaela" };
+    expect(buildItem(plain).payload.collection.team).toEqual({ name: "João e Rafaela", members: [] });
+  });
+
+  it("marca o branco como BRANCO e distingue profundidade 0 de não informada", () => {
+    expect(buildItem(row(9)).payload.sample.category).toBe("BRANCO");
+    const empty = row(2);
+    empty.sample.depth_m = null;
+    expect(buildItem(empty).payload.sample.depthM).toBeNull();
+    expect(buildItem(row(2)).payload.sample.depthM).toBe(0);
+  });
+
+  it("muda o hash quando muda um parâmetro ambiental ou a hora, e não por campos que não vão no item", () => {
+    const base = buildItem(row(1)).contentHash;
+    const reading = row(1);
+    reading.readings![0].value = 7.3;
+    const time = row(1);
+    time.entry!.collection_time = "13:50";
+    const stamp = row(1, { sourceUpdatedAt: "2027-01-01T00:00:00Z" });
+    expect(buildItem(reading).contentHash).not.toBe(base);
+    expect(buildItem(time).contentHash).not.toBe(base);
+    expect(buildItem(stamp).contentHash).toBe(base);
+  });
+
+  it("recusa recibo malformado e exige motivo para recusa e divergência", () => {
+    const ok = { sourceId: id(1), contentHash: "a".repeat(64), state: "registrada", consumerCode: "YVA-0174-281126-1335-AG1" };
+    expect(parseReceipt(ok)).toMatchObject({ state: "registrada", reason: null });
+    expect(parseReceipt({ ...ok, state: "apagada" })).toBeNull();
+    expect(parseReceipt({ ...ok, sourceId: "x" })).toBeNull();
+    expect(parseReceipt({ ...ok, extra: 1 })).toBeNull();
+    expect(parseReceipt({ ...ok, state: "recusada" })).toBeNull();
+    expect(parseReceipt({ ...ok, state: "recusada", reason: "Campanha sem correspondente" })).not.toBeNull();
+  });
+});
+
+describe("API", () => {
+  it("fica desligada sem a variável de ambiente", async () => {
+    vi.stubEnv("BIOLOG_INTEGRATION_ENABLED", "");
+    const res = await call("/samples/queue");
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("integration_disabled");
+  });
+
+  it("exige o cliente registrado com o segredo certo", async () => {
+    route({});
+    const res = await biologHandler(new Request("https://yvae.test/api/integrations/biolog/samples/queue", {
+      headers: { authorization: basic("biolog-gia", "errado") },
+    }));
+    expect(res.status).toBe(401);
+  });
+
+  it("entrega a fila e tira da fila o que já tem recibo do mesmo conteúdo", async () => {
+    const same = row(2);
+    same.handoff = {
+      state: "registrada", contentHash: buildItem(row(2)).contentHash, consumerSampleId: "b-2", consumerCode: null,
+      reason: null, firstReceiptAt: "2026-11-28T17:00:00Z", lastReceiptAt: "2026-11-28T17:00:00Z", checkedAt: null,
+    };
+    const checked = vi.fn();
+    route({
+      biolog_sample_queue: () => [row(1), same],
+      biolog_handoff_checked: (args) => { checked(args.p_ids); return null; },
+    });
+    const res = await call("/samples/queue?limit=2");
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.contract).toBe("yvae-biolog/1");
+    expect(body.items.map((item: { sourceId: string }) => item.sourceId)).toEqual([id(1)]);
+    expect(checked).toHaveBeenCalledWith([id(2)]);
+    expect(body.complete).toBe(false);
+    expect(decodeCursor(SECRET, "biolog-gia", body.nextCursor)).toEqual({ createdAt: row(2).sample.created_at, id: id(2) });
+  });
+
+  it("devolve de novo a amostra recusada, mesmo sem mudança", async () => {
+    const refused = row(3);
+    refused.handoff = {
+      state: "recusada", contentHash: buildItem(row(3)).contentHash, consumerSampleId: null, consumerCode: null,
+      reason: "Campanha sem correspondente", firstReceiptAt: "2026-11-28T17:00:00Z", lastReceiptAt: "2026-11-28T17:00:00Z", checkedAt: null,
+    };
+    expect(unchangedSinceReceipt(buildItem(refused))).toBe(false);
+  });
+
+  it("recusa cursor adulterado ou de outro cliente", async () => {
+    route({ biolog_sample_queue: () => [] });
+    const forged = encodeCursor(SECRET, "outro-cliente", "2026-11-28T00:00:00Z", id(1));
+    const res = await call(`/samples/queue?cursor=${forged}`);
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("invalid_cursor");
+  });
+
+  it("aceita recibo do conteúdo atual e devolve stale quando a amostra mudou depois da leitura", async () => {
+    const saved = vi.fn();
+    route({
+      biolog_sample_rows: () => [row(1), row(2)],
+      biolog_sample_receipt: (args) => { saved(args.p_items); return 1; },
+    });
+    const res = await call("/samples/receipts", {
+      method: "POST",
+      body: JSON.stringify({
+        receipts: [
+          { sourceId: id(1), contentHash: buildItem(row(1)).contentHash, state: "registrada", consumerSampleId: "b-1", consumerCode: "YVA-0174-281126-1335-AG1" },
+          { sourceId: id(2), contentHash: "f".repeat(64), state: "registrada" },
+          { sourceId: id(7), contentHash: "e".repeat(64), state: "registrada" },
+        ],
+      }),
+    });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.results).toEqual([
+      { sourceId: id(1), outcome: "accepted" },
+      { sourceId: id(2), outcome: "stale" },
+      { sourceId: id(7), outcome: "unknown" },
+    ]);
+    expect(saved).toHaveBeenCalledWith([
+      { sampleId: id(1), contentHash: buildItem(row(1)).contentHash, state: "registrada", consumerSampleId: "b-1", consumerCode: "YVA-0174-281126-1335-AG1", reason: null },
+    ]);
+  });
+
+  it("recusa lote com recibo inválido ou repetido sem gravar nada", async () => {
+    const saved = vi.fn();
+    route({ biolog_sample_rows: () => [row(1)], biolog_sample_receipt: () => { saved(); return 0; } });
+    const receipt = { sourceId: id(1), contentHash: buildItem(row(1)).contentHash, state: "registrada" };
+    const twice = await call("/samples/receipts", { method: "POST", body: JSON.stringify({ receipts: [receipt, receipt] }) });
+    expect(twice.status).toBe(400);
+    const bad = await call("/samples/receipts", { method: "POST", body: JSON.stringify({ receipts: [{ ...receipt, state: "x" }] }) });
+    expect(bad.status).toBe(400);
+    expect(saved).not.toHaveBeenCalled();
+  });
+});
