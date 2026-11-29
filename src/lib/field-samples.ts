@@ -27,6 +27,8 @@ import {
 
 export const MAX_SAMPLES_PER_ENTRY = 60;
 export const SAMPLE_POSITION_MAX_LENGTH = 40;
+/** Código manual: o que cabe escrito à mão num frasco ou num filtro. */
+export const SAMPLE_MANUAL_CODE_MAX_LENGTH = 24;
 export const MAX_SAMPLE_DEPTH_M = 11000;
 export const MAX_SAMPLE_QUANTITY = 999999;
 const LEGACY_TEXT_MAX_LENGTH = 120;
@@ -54,6 +56,12 @@ export type FieldSample = {
   /** Armazenamento (ex.: Criobox). */
   packaging: string;
   boxPosition: string;
+  /**
+   * Código manual: o que a equipe escreveu à mão no frasco ou no filtro (ex.: "407-R1"),
+   * para achar a amostra no campo. Não substitui o código da etiqueta: fica associado a ele.
+   * Vazio = a equipe não usou.
+   */
+  manualCode?: string;
   /**
    * Quando a amostra saiu na planilha do Biolog. Daí em diante o código, o tipo e o
    * número dela não mudam mais. Vazio = ainda não exportada.
@@ -111,6 +119,8 @@ export type SampleDraft = {
   preservative: string;
   packaging: string;
   boxPosition: string;
+  /** Código manual escrito no frasco ou no filtro; vazio = não tem. */
+  manualCode?: string;
   /** Código já gravado na nuvem; vazio enquanto a amostra é nova. */
   savedCode: string;
   /**
@@ -254,7 +264,7 @@ export function addSampleDraft(
   const sequence = nextDraftSequence(drafts, sampleType);
   const sibling = [...drafts].reverse().find((draft) => draft.sampleType === sampleType);
   const draft: SampleDraft = sibling
-    ? { ...sibling, id: options.newId(), sequence, boxPosition: "", savedCode: "", exportedAt: "" }
+    ? { ...sibling, id: options.newId(), sequence, boxPosition: "", manualCode: "", savedCode: "", exportedAt: "", biolog: null }
     : draftFromDefaults(sampleType, sequence, options);
 
   return [...drafts, draft];
@@ -276,6 +286,7 @@ function draftFromDefaults(sampleType: SampleTypeId, sequence: number, options: 
     preservative: typeDefaults?.conservation === "OUTRO" ? typeDefaults.preservative : "",
     packaging: typeDefaults?.packaging ?? "",
     boxPosition: "",
+    manualCode: "",
     savedCode: "",
   };
 }
@@ -371,7 +382,44 @@ export function validateSampleDrafts(drafts: SampleDraft[], context: SampleCodeC
     }
   }
 
+  const repeated = repeatedManualCode(drafts.map((draft) => draft.manualCode));
+
+  if (repeated) {
+    errors.push(manualCodeRepeatedMessage(repeated));
+  }
+
   return errors;
+}
+
+/** Código manual como é gravado: sem espaços nas pontas nem espaços dobrados. */
+export function cleanManualCode(value: unknown) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, SAMPLE_MANUAL_CODE_MAX_LENGTH).trim() : "";
+}
+
+/**
+ * O primeiro código manual que aparece em mais de uma amostra do registro ("r1" e "R1"
+ * são o mesmo). null = não há repetido. Dois frascos do mesmo ponto com o mesmo código
+ * manual não dariam para distinguir.
+ */
+export function repeatedManualCode(values: Array<string | null | undefined>): string | null {
+  const seen = new Set<string>();
+
+  for (const value of values) {
+    const code = cleanManualCode(value);
+
+    if (!code) continue;
+
+    const key = code.toUpperCase();
+
+    if (seen.has(key)) return code;
+    seen.add(key);
+  }
+
+  return null;
+}
+
+export function manualCodeRepeatedMessage(code: string) {
+  return `Há duas amostras com o código manual "${code}" neste registro. Cada frasco precisa de um código manual diferente.`;
 }
 
 /** Amostras do formulário no formato gravado. Chamar depois de validateSampleDrafts. */
@@ -392,6 +440,7 @@ export function sampleDraftsToInputs(drafts: SampleDraft[], context: SampleCodeC
       preservative: cleanText(draft.preservative, COLLECTION_TEXT_MAX_LENGTH),
       packaging: cleanText(draft.packaging, COLLECTION_TEXT_MAX_LENGTH),
       boxPosition: cleanText(draft.boxPosition, SAMPLE_POSITION_MAX_LENGTH),
+      manualCode: cleanManualCode(draft.manualCode),
     };
   });
 }
@@ -408,6 +457,7 @@ export function samplesToDrafts(samples: FieldSample[]): SampleDraft[] {
     preservative: sample.preservative ?? "",
     packaging: sample.packaging,
     boxPosition: sample.boxPosition,
+    manualCode: sample.manualCode ?? "",
     savedCode: sample.code,
     exportedAt: sample.exportedAt ?? "",
     biolog: sample.biolog ?? null,
@@ -494,6 +544,7 @@ export function normalizeSampleInput(value: unknown): SampleInput | null {
     preservative: cleanText(raw.preservative, COLLECTION_TEXT_MAX_LENGTH),
     packaging: cleanText(raw.packaging, COLLECTION_TEXT_MAX_LENGTH),
     boxPosition: cleanText(raw.boxPosition, SAMPLE_POSITION_MAX_LENGTH),
+    manualCode: cleanManualCode(raw.manualCode),
   };
 }
 

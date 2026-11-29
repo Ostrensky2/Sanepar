@@ -319,7 +319,11 @@ function buildSampleRow(
     Turbidez: null,
     "Local Armazenamento": sample.packaging,
     Posição: sample.boxPosition,
-    Observações: observationsOf(entry),
+    // O código manual (o que a equipe escreveu no frasco) vai na frente das observações:
+    // a planilha do Biolog não tem coluna para ele, e "Código de Campo" é o código completo.
+    Observações: [sample.manualCode ? `Código manual: ${sample.manualCode}` : "", observationsOf(entry)]
+      .filter(Boolean)
+      .join("; "),
     Conservante: conservante || null,
   };
 

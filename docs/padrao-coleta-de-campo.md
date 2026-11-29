@@ -90,6 +90,14 @@ ficou gravado. Um código nunca se repete no banco. Se outro registro do mesmo p
 dia e hora já usou o número, o aplicativo avisa e oferece o próximo número livre
 (`AG4`, `AG5`).
 
+**Código manual.** A equipe pode escrever à mão, no frasco ou no filtro, um código
+simples para achar a amostra no campo (por exemplo `407-R1`). Ele é anotado no campo
+"Código manual" da amostra, tem até 24 caracteres e é opcional. Fica associado ao
+código da amostra e segue com ela para o Biolog como código alternativo; não
+substitui o código da etiqueta (o "Código de Campo" da planilha e do Biolog). Duas amostras do mesmo registro de campo não podem
+ter o mesmo código manual; em pontos ou dias diferentes ele pode se repetir. Na
+planilha de exportação ele vai no começo de `Observações` (`Código manual: 407-R1`).
+
 ## 4. Dados da amostra
 
 Cada amostra guarda: código, tipo, profundidade em metros (0 = superfície), volume ou

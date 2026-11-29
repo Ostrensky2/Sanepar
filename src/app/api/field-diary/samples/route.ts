@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import {
   MAX_SAMPLES_PER_ENTRY,
+  cleanManualCode,
   isInBiolog,
+  manualCodeRepeatedMessage,
   normalizeSampleInput,
+  repeatedManualCode,
   safeProjectCode,
   sortSamples,
   type FieldSample,
@@ -13,6 +16,7 @@ import {
 import {
   SAMPLES_TABLE as TABLE,
   isMissingSamplesTable,
+  isMissingManualCodeColumn,
   readBiologStatus,
   withBiologStatus,
   samplesFromRows as fromRows,
@@ -34,6 +38,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const NO_STORE = { "Cache-Control": "no-store" };
 const UNAVAILABLE_MESSAGE =
   "O banco ainda não recebeu a atualização das amostras do ponto. O registro de campo foi salvo; as amostras não.";
+const MANUAL_CODE_UNAVAILABLE_MESSAGE =
+  "O banco ainda não recebeu a atualização do código manual. As amostras ficam guardadas no aparelho e sobem sozinhas depois da atualização.";
 
 type EntryRow = {
   id: string;
@@ -125,6 +131,9 @@ async function writeSamples(request: Request) {
   }
 
   const inputs: SampleInput[] = [];
+  // Aparelho numa versão anterior (ou envio guardado antes da atualização) não manda o
+  // código manual: aí vale o que já está gravado, em vez de apagar o que outro anotou.
+  const withoutManualCode = new Set<string>();
 
   for (const raw of rawSamples) {
     const input = normalizeSampleInput(raw);
@@ -134,6 +143,10 @@ async function writeSamples(request: Request) {
         { error: "Uma das amostras tem dado inválido (tipo, número, profundidade ou quantidade)." },
         { status: 400 },
       );
+    }
+
+    if (typeof (raw as Record<string, unknown>).manualCode !== "string") {
+      withoutManualCode.add(input.id);
     }
 
     inputs.push(input);
@@ -220,6 +233,22 @@ async function writeSamples(request: Request) {
     return NextResponse.json({ error: "Há amostras repetidas no envio. Remova a repetida." }, { status: 400 });
   }
 
+  if (withoutManualCode.size) {
+    const stored = new Map((existing.data ?? []).map((row) => [row.id, cleanManualCode(row.manual_code)]));
+
+    for (const sample of samples) {
+      if (withoutManualCode.has(sample.id)) {
+        sample.manualCode = stored.get(sample.id) ?? "";
+      }
+    }
+  }
+
+  const repeatedManual = repeatedManualCode(samples.map((sample) => sample.manualCode));
+
+  if (repeatedManual) {
+    return NextResponse.json({ error: `${manualCodeRepeatedMessage(repeatedManual)} Nada foi alterado nas amostras.` }, { status: 400 });
+  }
+
   const existingRows = existing.data ?? [];
   const ownIds = new Set(existingRows.map((row) => row.id));
   const idsToRemove = removedIds.filter((id) => ownIds.has(id) && !samples.some((sample) => sample.id === id));
@@ -284,12 +313,22 @@ async function writeSamples(request: Request) {
 
   if (samples.length) {
     const now = new Date().toISOString();
+    // A coluna do código manual só entra no envio quando alguma amostra tem (ou tinha) um:
+    // assim a gravação de sempre não depende de o banco já ter recebido essa coluna.
+    const withManualCode =
+      samples.some((sample) => sample.manualCode) || existingRows.some((row) => Boolean(row.manual_code));
     const saved = await supabase
       .from(TABLE)
       .upsert(
-        samples.map((sample) => toRow(sample, entryId, exportedById.get(sample.id)?.project_code ?? projectCode, now)),
+        samples.map((sample) =>
+          toRow(sample, entryId, exportedById.get(sample.id)?.project_code ?? projectCode, now, withManualCode),
+        ),
         { onConflict: "id" },
       );
+
+    if (saved.error && isMissingManualCodeColumn(saved.error)) {
+      return NextResponse.json({ error: MANUAL_CODE_UNAVAILABLE_MESSAGE }, { status: 503 });
+    }
 
     if (saved.error) {
       console.error("[field-diary/samples] gravação recusada pelo banco", {
@@ -407,7 +446,8 @@ async function logSampleChange(
   supabase: SupabaseClient,
   input: { entry: EntryRow; before: FieldSample[]; after: FieldSample[]; changedBy: string | null },
 ) {
-  const describe = (samples: FieldSample[]) => samples.map((sample) => sample.code).join(", ");
+  const describe = (samples: FieldSample[]) =>
+    samples.map((sample) => (sample.manualCode ? `${sample.code} (código manual ${sample.manualCode})` : sample.code)).join(", ");
   const oldValue = describe(input.before);
   const newValue = describe(input.after);
 
@@ -431,7 +471,7 @@ async function logSampleChange(
   }
 }
 
-function toRow(sample: SampleInput, entryId: string, projectCode: string, updatedAt: string) {
+function toRow(sample: SampleInput, entryId: string, projectCode: string, updatedAt: string, withManualCode: boolean) {
   return {
     id: sample.id,
     entry_id: entryId,
@@ -447,6 +487,7 @@ function toRow(sample: SampleInput, entryId: string, projectCode: string, update
     preservative: sample.preservative || null,
     packaging: sample.packaging || null,
     box_position: sample.boxPosition || null,
+    ...(withManualCode ? { manual_code: sample.manualCode || null } : {}),
     updated_at: updatedAt,
   };
 }

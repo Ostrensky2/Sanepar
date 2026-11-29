@@ -601,6 +601,64 @@ describe("PUT /api/field-diary/samples", () => {
     expect(payload.samples.map((item: Row) => item.code)).toEqual(["YVA-071126-0136-AG1", "YVA-0136-071126-1040-AG2"]);
   });
 
+  it("grava o código manual do frasco junto do código completo e devolve os dois", async () => {
+    const response = await put(body({ samples: [sample(1, { manualCode: "  407-R1 " }), sample(2)] }));
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(db.samples[0]).toMatchObject({ sample_code: "YVA-0136-071126-0905-AG1", manual_code: "407-R1" });
+    expect(db.samples[1].manual_code).toBeNull();
+    expect(payload.samples.map((item: Row) => item.manualCode)).toEqual(["407-R1", ""]);
+    expect(db.changeLog[0]).toMatchObject({
+      field_name: "Amostras",
+      new_value: "YVA-0136-071126-0905-AG1 (código manual 407-R1), YVA-0136-071126-0905-AG2",
+    });
+  });
+
+  it("sem código manual, o envio não cita a coluna nova (funciona antes de o banco recebê-la)", async () => {
+    await put(body());
+
+    expect(db.samples[0]).not.toHaveProperty("manual_code");
+  });
+
+  it("apagar o código manual de uma amostra gravada limpa a coluna", async () => {
+    db.samples = [savedRow(1, { manual_code: "407-R1" })];
+
+    const response = await put(body({ samples: [sample(1, { manualCode: "" })] }));
+
+    expect(response.status).toBe(200);
+    expect(db.samples[0].manual_code).toBeNull();
+  });
+
+  it("aparelho em versão anterior, que não manda o campo, não apaga o código manual gravado", async () => {
+    db.samples = [savedRow(1, { manual_code: "407-R1" })];
+
+    const response = await put(body({ samples: [sample(1, { packaging: "Caixa térmica" }), sample(2)] }));
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(db.samples.find((row) => row.id === id(1))).toMatchObject({ manual_code: "407-R1", packaging: "Caixa térmica" });
+    expect(db.samples.find((row) => row.id === id(2))?.manual_code).toBeNull();
+    expect(payload.samples.map((item: Row) => item.manualCode)).toEqual(["407-R1", ""]);
+  });
+
+  it("dois frascos do mesmo registro com o mesmo código manual: recusa e não grava nada", async () => {
+    const response = await put(body({ samples: [sample(1, { manualCode: "R1" }), sample(2, { manualCode: "r1" })] }));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("código manual");
+    expect(db.samples).toHaveLength(0);
+  });
+
+  it("banco ainda sem a coluna do código manual: 503, para o aparelho guardar e tentar de novo", async () => {
+    db.upsertError = { code: "PGRST204", message: "Could not find the 'manual_code' column of 'field_diary_samples' in the schema cache" };
+
+    const response = await put(body({ samples: [sample(1, { manualCode: "407-R1" })] }));
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain("código manual");
+  });
+
   it("registro que não existe: 404", async () => {
     expect((await put(body({ entryId: "não-existe" }))).status).toBe(404);
   });

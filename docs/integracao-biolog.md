@@ -8,6 +8,7 @@ A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'
 
 | Arquivo | Papel |
 |---|---|
+| `supabase/migrations/20261129150000_field_diary_samples_manual_code.sql` | Coluna opcional `manual_code` na amostra (código manual do frasco) e o campo `manualCode` no item entregue ao Biolog. Só acrescenta. |
 | `supabase/migrations/20261129120000_biolog_sample_handoff.sql` | Esquema `private`: clientes do Biolog (só hash do segredo), situação de cada amostra no destino (`field_sample_handoffs`), histórico de recibos e auditoria. Funções `biolog_*` só para `service_role`. Trava: amostra no Biolog não pode ser apagada. Não altera dado existente nem a conexão do Tape. |
 | `src/lib/integrations/biolog/protocol.ts` | Projeção pura de cada amostra para o contrato, hash do conteúdo e validação dos recibos. |
 | `src/lib/integrations/biolog/handler.ts` | A API: fila e recibos. |
@@ -47,7 +48,8 @@ Amostras sem recibo do Biolog, recusadas (voltam sempre, para nova tentativa) ou
         "sample": {
           "code": "YVA-0174-281126-1335-AG1", "projectCode": "YVA", "type": "water", "category": "AMOSTRA",
           "sequence": 1, "depthM": 0, "quantity": 200, "quantityUnit": "mL", "specification": null,
-          "conservation": "LONGMIRE", "preservative": null, "packaging": "Criobox", "boxPosition": "A1"
+          "conservation": "LONGMIRE", "preservative": null, "packaging": "Criobox", "boxPosition": "A1",
+          "manualCode": "174-R1"
         },
         "collection": {
           "fieldRecordId": "…", "campaignId": "…", "campaignName": "4ª Campanha - Primavera 2026", "campaignDay": 3,
@@ -78,6 +80,7 @@ Regras do item:
 - `parameters`: todos os parâmetros medidos no ponto (registro de campo) da amostra, em todas as profundidades; a mesma lista vai em todas as amostras do ponto.
 - `photos`: só a referência; o arquivo não vai nesta versão.
 - `sampleCode` é o código da etiqueta e deve ser o código definitivo no Biolog. Formatos aceitos: `YVA-0136-071126-0905-AG1` (atual) e `YVA-071126-0136-AG1` (até 13/11/2026).
+- `manualCode` é o código que a equipe escreveu à mão no frasco ou no filtro, o "Código manual" do Yva'e (até 24 caracteres; `null` quando não usou). É um código ALTERNATIVO da mesma amostra, associado ao `sampleCode`: guarde-o como identificador secundário e use-o na busca, nunca como código definitivo. Só é único dentro do registro de campo (ponto + dia); o mesmo código manual pode se repetir em outro ponto. Não é o "Código de Campo": esse nome continua sendo o do código completo (`sampleCode`).
 - `sourceId` é a identidade estável da amostra no Yva'e: use-a como chave externa única, não o código nem a data.
 - `contentHash` = SHA-256 do JSON canônico de `payload` (chaves em ordem, sem espaços). Muda quando qualquer dado do item muda.
 - `previousReceipt` vem preenchido quando a amostra volta depois de um recibo: é uma correção (ou nova tentativa, se foi recusada). Não sobrescreva o que o laboratório já tem sem aceite.

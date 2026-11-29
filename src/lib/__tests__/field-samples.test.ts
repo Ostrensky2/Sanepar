@@ -4,6 +4,7 @@ import {
   addSampleDraft,
   applySuggestedSequences,
   buildDefaultSampleDrafts,
+  cleanManualCode,
   describeDefaultSamples,
   describeSampleCounts,
   describeSampleDetails,
@@ -16,6 +17,7 @@ import {
   nextDraftSequence,
   normalizeSampleInput,
   parseSampleNumber,
+  repeatedManualCode,
   sampleCodeOf,
   sampleCodeProblem,
   sampleDraftsToInputs,
@@ -140,6 +142,19 @@ describe("+ Amostra", () => {
     expect(next[1].id).not.toBe(first.id);
   });
 
+  it("a amostra nova não herda o código manual nem a situação no Biolog da anterior", () => {
+    const first = draft({
+      manualCode: "407-R1",
+      savedCode: "YVA-0136-071126-0905-AG1",
+      biolog: { state: "registrada", at: "2026-11-29T12:00:00Z", consumerCode: null, reason: null, changedSinceReceipt: false },
+    });
+    const next = addSampleDraft([first], "water", options());
+
+    expect(next[1].manualCode).toBe("");
+    expect(next[1].biolog).toBeNull();
+    expect(next[0].manualCode).toBe("407-R1");
+  });
+
   it("primeira amostra de um tipo vem do padrão da campanha", () => {
     const next = addSampleDraft([draft()], "tissue", options());
 
@@ -232,6 +247,32 @@ describe("conferência antes de gravar", () => {
     expect(validateSampleDrafts([draft()], context)).toEqual([]);
   });
 
+  it("código manual: opcional, mas dois frascos do mesmo registro não podem ter o mesmo", () => {
+    const two = (a: string, b: string) => [draft({ manualCode: a }), draft({ id: "outra", sequence: 2, manualCode: b })];
+
+    expect(validateSampleDrafts(two("", ""), context)).toEqual([]);
+    expect(validateSampleDrafts(two("407-R1", "407-R2"), context)).toEqual([]);
+    expect(validateSampleDrafts(two("407-R1", " 407-r1 "), context)).toEqual([
+      'Há duas amostras com o código manual "407-r1" neste registro. Cada frasco precisa de um código manual diferente.',
+    ]);
+    expect(repeatedManualCode(["A", undefined, null, "", "b", "B"])).toBe("B");
+    expect(repeatedManualCode(["A", "B"])).toBeNull();
+    expect(cleanManualCode("  r 1   x ")).toBe("r 1 x");
+    expect(cleanManualCode(42)).toBe("");
+  });
+
+  it("o código manual gravado volta para o formulário", () => {
+    const [back] = samplesToDrafts([
+      {
+        id: "s1", entryId: "e1", code: "YVA-0136-071126-0905-AG1", projectCode: "YVA", sampleType: "water", sequence: 1,
+        depthM: 0, quantity: 250, quantityUnit: "mL", specification: "", conservation: "LONGMIRE", preservative: "",
+        packaging: "Criobox", boxPosition: "", manualCode: "407-R1",
+      },
+    ]);
+
+    expect(back.manualCode).toBe("407-R1");
+  });
+
   it("monta o que vai para a nuvem com o código, a unidade do tipo e os números", () => {
     const [water, tissue] = sampleDraftsToInputs(
       [
@@ -241,6 +282,7 @@ describe("conferência antes de gravar", () => {
           specification: "  filtro 0,45 µm  ",
           preservative: " Longmire ",
           boxPosition: " A3 ",
+          manualCode: "  407   r1 ",
         }),
         draft({ id: "t", sampleType: "tissue", depthM: "9", quantity: "", conservation: "AMOSTRA_BRUTA_CONGELADA" }),
       ],
@@ -260,9 +302,10 @@ describe("conferência antes de gravar", () => {
       preservative: "Longmire",
       packaging: "Isopor com gelo",
       boxPosition: "A3",
+      manualCode: "407 r1",
     });
     // Tecido não tem profundidade: o que estiver digitado não é gravado.
-    expect(tissue).toMatchObject({ code: "YVA-0136-071126-0905-TE1", depthM: null, quantity: null, quantityUnit: "g" });
+    expect(tissue).toMatchObject({ code: "YVA-0136-071126-0905-TE1", depthM: null, quantity: null, quantityUnit: "g", manualCode: "" });
   });
 
   it("lê as amostras gravadas de volta para o formulário, na ordem do padrão", () => {
@@ -407,6 +450,7 @@ describe("amostra vinda de fora (corpo da requisição)", () => {
     packaging: "Isopor com gelo",
     specification: "eDNA",
     boxPosition: "A1",
+    manualCode: "  407-R1 ",
     quantityUnit: "litros",
     extra: "ignorado",
   };
@@ -425,8 +469,12 @@ describe("amostra vinda de fora (corpo da requisição)", () => {
       preservative: "Sílica gel",
       packaging: "Isopor com gelo",
       boxPosition: "A1",
+      manualCode: "407-R1",
     });
     expect(normalizeSampleInput({ ...valid, preservative: undefined })?.preservative).toBe("");
+    // Aparelho ainda na versão anterior não manda o código manual: vale vazio.
+    expect(normalizeSampleInput({ ...valid, manualCode: undefined })?.manualCode).toBe("");
+    expect(normalizeSampleInput({ ...valid, manualCode: "x".repeat(40) })?.manualCode).toHaveLength(24);
   });
 
   it.each([

@@ -28,6 +28,8 @@ export type SampleRow = {
   preservative?: string | null;
   packaging: string | null;
   box_position: string | null;
+  /** Só existe depois da migration 20261129150000 (código manual do frasco). */
+  manual_code?: string | null;
   /** Só existe depois da migration 20261111150000 (marca de exportação). */
   exported_at?: string | null;
 };
@@ -59,6 +61,7 @@ export function samplesFromRows(rows: SampleRow[]): FieldSample[] {
       preservative: row.preservative ?? "",
       packaging: row.packaging ?? "",
       boxPosition: row.box_position ?? "",
+      manualCode: row.manual_code ?? "",
       exportedAt: row.exported_at || null,
     });
   }
@@ -77,6 +80,11 @@ export function isMissingSamplesTable(error: DatabaseError) {
  */
 export function isMissingExportedColumn(error: DatabaseError) {
   return (error.code === "PGRST204" || error.code === "42703") && /exported_at/.test(error.message ?? "");
+}
+
+/** O mesmo, enquanto a coluna do código manual do frasco não foi criada (migration 20261129150000). */
+export function isMissingManualCodeColumn(error: DatabaseError) {
+  return (error.code === "PGRST204" || error.code === "42703") && /manual_code/.test(error.message ?? "");
 }
 
 function toNumber(value: number | string | null) {
