@@ -84,6 +84,12 @@ describe("item do contrato yvae-biolog/1", () => {
     expect(item.contentHash).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it("usa o campo Equipe do registro quando não há equipe estruturada", () => {
+    const plain = row(2);
+    plain.entry = { ...plain.entry, field_team_name: null, field_team_members: null, created_by_name: "João e Rafaela" };
+    expect(buildItem(plain).payload.collection.team).toEqual({ name: "João e Rafaela", members: [] });
+  });
+
   it("marca o branco como BRANCO e distingue profundidade 0 de não informada", () => {
     expect(buildItem(row(9)).payload.sample.category).toBe("BRANCO");
     const empty = row(2);

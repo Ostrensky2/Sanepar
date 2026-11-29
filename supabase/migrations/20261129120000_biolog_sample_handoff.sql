@@ -186,6 +186,7 @@ as $$
         'latitude', e.latitude, 'longitude', e.longitude, 'coordinate_source', e.coordinate_source,
         'gps_accuracy_m', e.gps_accuracy_m, 'execution_status', e.execution_status, 'relocation_reason', e.relocation_reason,
         'field_team_name', e.field_team_name, 'field_team_members', to_jsonb(e.field_team_members),
+        'created_by_name', e.created_by_name,
         'water_visual_conditions', to_jsonb(e.water_visual_conditions), 'weather_conditions', e.weather_conditions,
         'point_accessibility', e.point_accessibility, 'has_occurrence', e.has_occurrence,
         'occurrence_type', e.occurrence_type, 'occurrence_description', e.occurrence_description,

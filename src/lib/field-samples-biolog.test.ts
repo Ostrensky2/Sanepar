@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { biologStatusLabel, isInBiolog, type BiologStatus } from "@/lib/field-samples";
+import { readSamples } from "@/lib/field-samples-client";
 
 // Selo da amostra conforme o recibo do Biolog.
 
@@ -21,5 +22,18 @@ describe("situação da amostra no Biolog", () => {
     expect(isInBiolog(status({ state: "divergente", reason: "data" }))).toBe(true);
     expect(isInBiolog(status({ state: "recusada", reason: "x" }))).toBe(false);
     expect(isInBiolog(undefined)).toBe(false);
+  });
+
+  it("a tela recebe a situação que a rota manda junto com a amostra", () => {
+    const base = { id: "s1", code: "YVA-0429-131126-0949-AG1", sampleType: "water", conservation: "LONGMIRE" };
+    const [withStatus, without, broken] = readSamples([
+      { ...base, biolog: status({ state: "divergente", reason: "quantidade" }) },
+      { ...base, id: "s2", biolog: null },
+      { ...base, id: "s3", biolog: { state: "outro", at: "x" } },
+    ]);
+    expect(withStatus.biolog).toEqual(status({ state: "divergente", reason: "quantidade" }));
+    expect(isInBiolog(withStatus.biolog)).toBe(true);
+    expect(without.biolog).toBeNull();
+    expect(broken.biolog).toBeNull();
   });
 });

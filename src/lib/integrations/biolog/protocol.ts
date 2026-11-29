@@ -153,7 +153,8 @@ export function buildPayload(row: SourceRow): SamplePayload {
       gpsAccuracyM: number(e.gps_accuracy_m),
       executionStatus: text(e.execution_status),
       relocationReason: text(e.relocation_reason),
-      team: { name: text(e.field_team_name), members: strings(e.field_team_members) },
+      // O campo "Equipe" do registro de campo grava em created_by_name; a equipe estruturada quase nunca vem.
+      team: { name: text(e.field_team_name) ?? text(e.created_by_name), members: strings(e.field_team_members) },
       waterConditions: strings(e.water_visual_conditions),
       weather: text(e.weather_conditions),
       accessibility: text(e.point_accessibility),
