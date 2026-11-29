@@ -36,4 +36,12 @@ describe("situação da amostra no Biolog", () => {
     expect(without.biolog).toBeNull();
     expect(broken.biolog).toBeNull();
   });
+
+  it("a tela recebe o código manual do frasco, e vazio quando a amostra não tem", () => {
+    const base = { id: "s1", code: "YVA-0429-131126-0949-AG1", sampleType: "water", conservation: "LONGMIRE" };
+    const [labelled, plain] = readSamples([{ ...base, manualCode: "429-R1" }, { ...base, id: "s2" }]);
+
+    expect(labelled.manualCode).toBe("429-R1");
+    expect(plain.manualCode).toBe("");
+  });
 });

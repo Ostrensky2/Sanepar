@@ -84,6 +84,15 @@ export const MAJOR_RELEASES: MajorRelease[] = [
     ],
     updates: [
       {
+        version: "2.1.8",
+        date: "29/11/2026",
+        items: [
+          "Código manual da amostra: se a equipe escreveu um código à mão no frasco ou no filtro (ex.: 407-R1), toque em “Editar” na amostra e anote-o em “Código manual”. Ele fica guardado junto do código completo da amostra, que continua sendo o código oficial.",
+          "O código manual aparece embaixo do código completo no painel de amostras e no diário de campo. Dois frascos do mesmo registro não podem ter o mesmo código manual.",
+          "O código manual também segue para o Biolog junto com a amostra e sai na planilha para o Biolog, no começo de “Observações”.",
+        ],
+      },
+      {
         version: "2.1.7",
         date: "29/11/2026",
         items: [

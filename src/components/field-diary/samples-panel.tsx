@@ -7,6 +7,7 @@ import { Field } from "@/components/field-diary/ui";
 import {
   MAX_SAMPLES_PER_ENTRY,
   SAMPLE_POSITION_MAX_LENGTH,
+  SAMPLE_MANUAL_CODE_MAX_LENGTH,
   describeSampleCounts,
   biologStatusLabel,
   describeSampleDraft,
@@ -370,6 +371,11 @@ function SampleCard({
       <p className="overflow-x-auto whitespace-nowrap font-mono text-base font-black text-[var(--brand-navy-strong)]">
         {code || `…-${shortLabel}`}
       </p>
+      {sample.manualCode?.trim() ? (
+        <p className="mt-1 text-sm font-bold text-[var(--brand-navy-strong)]">
+          Código manual: <span className="font-mono">{sample.manualCode.trim()}</span>
+        </p>
+      ) : null}
       <p className="mt-1 text-sm text-[var(--ink-soft)]">{details || "Sem detalhes informados."}</p>
 
       {codeChanged ? (
@@ -399,6 +405,18 @@ function SampleCard({
 
       {isExpanded ? (
         <div id={detailsId} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Código manual, se a equipe escreveu um no frasco ou no filtro">
+            <input
+              value={sample.manualCode ?? ""}
+              onChange={(event) => onChange({ manualCode: event.target.value })}
+              className={fieldClassName}
+              placeholder="Ex: 407-R1"
+              maxLength={SAMPLE_MANUAL_CODE_MAX_LENGTH}
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
           {type.usesDepth ? (
             <Field label="Profundidade (m), 0 = superfície">
               <input

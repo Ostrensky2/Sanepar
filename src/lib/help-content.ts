@@ -63,6 +63,7 @@ export const teamRules: TeamRule[] = [
       "Toque em “Iniciar coleta” ao chegar no ponto: o app grava a hora, a data e o GPS e escolhe o ponto da campanha mais próximo. Confira o SIA antes de escrever a etiqueta, porque o ponto faz parte do código. Sem ponto, data e hora não há código.",
       "O branco (controle negativo) tem código próprio, com BR no lugar de AG: YVA-0136-071126-0905-BR1. Ele não conta como réplica de água.",
       "Se corrigir o ponto, a data ou a hora depois de escrever a etiqueta, o código muda e o app mostra qual era o gravado: refaça a etiqueta.",
+      "Escreveu um código à mão no frasco ou no filtro (ex.: 407-R1)? Toque em “Editar” na amostra e anote-o em “Código manual”. Ele fica ligado ao código completo, aparece junto dele e segue para o Biolog. O código manual não substitui o código da etiqueta, e duas amostras do mesmo registro não podem ter o mesmo.",
       "Depois que a amostra sai na planilha para o Biolog, o código não muda mais. Amostras gravadas antes da versão 2.0.7 (13/11/2026) ficam com o código antigo, sem a hora (ex.: YVA-071126-0136-AG1).",
     ],
     modules: ["Diário de campo", "Campanhas e resultados"],

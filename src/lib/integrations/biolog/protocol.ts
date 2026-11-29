@@ -56,6 +56,11 @@ export type SamplePayload = {
     preservative: string | null;
     packaging: string | null;
     boxPosition: string | null;
+    /**
+     * Código manual: o que a equipe escreveu à mão no frasco ou no filtro, associado ao
+     * código da etiqueta. É um código alternativo da mesma amostra, nunca o definitivo.
+     */
+    manualCode: string | null;
   };
   collection: {
     fieldRecordId: string;
@@ -137,6 +142,7 @@ export function buildPayload(row: SourceRow): SamplePayload {
       preservative: text(s.preservative),
       packaging: text(s.packaging),
       boxPosition: text(s.box_position),
+      manualCode: text(s.manual_code),
     },
     collection: {
       fieldRecordId: String(s.entry_id),

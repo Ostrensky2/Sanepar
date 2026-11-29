@@ -90,6 +90,17 @@ describe("item do contrato yvae-biolog/1", () => {
     expect(buildItem(plain).payload.collection.team).toEqual({ name: "João e Rafaela", members: [] });
   });
 
+  it("leva o código manual do frasco, associado ao código da etiqueta", () => {
+    const labelled = row(2);
+    labelled.sample = { ...labelled.sample, manual_code: "174-R2" };
+
+    expect(buildItem(labelled).payload.sample).toMatchObject({ code: "YVA-0174-281126-1335-AG2", manualCode: "174-R2" });
+    expect(buildItem(labelled).sampleCode).toBe("YVA-0174-281126-1335-AG2");
+    // Sem código manual (ou banco ainda sem a coluna) o campo vem nulo.
+    expect(buildItem(row(2)).payload.sample.manualCode).toBeNull();
+    expect(buildItem(labelled).contentHash).not.toBe(buildItem(row(2)).contentHash);
+  });
+
   it("marca o branco como BRANCO e distingue profundidade 0 de não informada", () => {
     expect(buildItem(row(9)).payload.sample.category).toBe("BRANCO");
     const empty = row(2);

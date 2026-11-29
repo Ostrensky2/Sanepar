@@ -221,6 +221,11 @@ function SamplesSection({ entryId }: { entryId: string }) {
                 <p className="break-all font-mono text-sm font-black text-[var(--brand-navy-strong)]">
                   {sample.code}
                 </p>
+                {sample.manualCode ? (
+                  <p className="text-xs font-bold text-[var(--brand-navy-strong)]">
+                    Código manual: <span className="font-mono">{sample.manualCode}</span>
+                  </p>
+                ) : null}
                 <p className="mt-1 text-xs text-slate-700">
                   {describeSampleDetails(sample) || "Sem detalhes informados."}
                 </p>

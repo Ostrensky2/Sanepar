@@ -123,6 +123,17 @@ describe("planilha para o Biolog: aba Amostras", () => {
     expect(new Set(BIOLOG_SAMPLE_COLUMNS).size).toBe(29);
   });
 
+  it("o código manual do frasco vai nas observações; o Código de Campo continua sendo o código completo", () => {
+    const { sampleRows } = build({ samples: [sample({ manualCode: "407-R1" }), sample({ code: "YVA-0136-071126-0905-AG2", sequence: 2 })] });
+
+    expect(sampleRows.map((row) => sampleCell(row, "Código de Campo"))).toEqual([
+      "YVA-0136-071126-0905-AG1",
+      "YVA-0136-071126-0905-AG2",
+    ]);
+    expect(String(sampleCell(sampleRows[0], "Observações"))).toMatch(/^Código manual: 407-R1; Município: /);
+    expect(String(sampleCell(sampleRows[1], "Observações"))).not.toContain("Código manual");
+  });
+
   it("monta a linha de uma amostra de água com os padrões da campanha", () => {
     const { sampleRows } = build();
     const [row] = sampleRows;
