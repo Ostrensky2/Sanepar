@@ -1,0 +1,122 @@
+# Conexão Yva'e → Biolog (amostras de campo com recibo)
+
+Atualizado em 29/11/2026. Contrato **`yvae-biolog/1`**. O Biolog busca sozinho, no Yva'e, as amostras de campo com os dados e metadados da coleta (coordenadas, data e hora, ponto, equipe, condições) e os parâmetros ambientais medidos no ponto (pH, oxigênio dissolvido, temperatura...), cria a entrada delas no módulo de amostras e devolve um recibo por amostra. **Ainda não publicada nem ligada em produção.**
+
+A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'e aceita o recibo. Até lá ela continua na fila.
+
+## O que foi acrescentado
+
+| Arquivo | Papel |
+|---|---|
+| `supabase/migrations/20261129120000_biolog_sample_handoff.sql` | Esquema `private`: clientes do Biolog (só hash do segredo), situação de cada amostra no destino (`field_sample_handoffs`), histórico de recibos e auditoria. Funções `biolog_*` só para `service_role`. Trava: amostra no Biolog não pode ser apagada. Não altera dado existente nem a conexão do Tape. |
+| `src/lib/integrations/biolog/protocol.ts` | Projeção pura de cada amostra para o contrato, hash do conteúdo e validação dos recibos. |
+| `src/lib/integrations/biolog/handler.ts` | A API: fila e recibos. |
+| `src/app/api/integrations/biolog/[...path]/route.ts` | Rota da API. |
+| `src/app/api/field-diary/samples/route.ts` | Mostra a situação no Biolog e recusa retirar amostra que já está lá. |
+| `src/components/field-diary/samples-panel.tsx`, `view.tsx` | Selo da amostra: “No Biolog em dd/mm”, “correção pendente de envio”, “Recusada pelo Biolog: motivo”, “Recebida no laboratório”. |
+| `src/lib/help-content.ts` | Regra nova na Ajuda, em “Regras para toda a equipe”. |
+
+## Autenticação
+
+Servidor a servidor. O Biolog manda `Authorization: Basic base64(clientId:segredo)` em toda chamada; o Yva'e guarda só o SHA-256 do segredo. Não há tela de consentimento nem token a renovar: a busca agendada do Biolog funciona sem ninguém logado. Para cortar o acesso, desative o cliente (abaixo). Cada leitura e cada lote de recibos fica em `private.biolog_audit`.
+
+## API
+
+Base: `https://<Yva'e>/api/integrations/biolog`. Respostas JSON, sem cache. Erro: `{ contract, code, retryable }`.
+
+### `GET /samples/queue?cursor=&limit=`
+
+Amostras sem recibo do Biolog, recusadas (voltam sempre, para nova tentativa) ou com algo mudado depois do recibo. `limit` de 1 a 500 (padrão 200). Leia até `complete: true`, passando `nextCursor`.
+
+```json
+{
+  "contract": "yvae-biolog/1",
+  "issuer": "https://sanepar-blue.vercel.app",
+  "asOf": "2026-11-29T12:00:00.000Z",
+  "complete": false,
+  "nextCursor": "WyIyMDI2LTExLTI4…",
+  "items": [
+    {
+      "sourceId": "5faa0e4d-ef84-4d88-86c1-59359a42a5c5",
+      "sampleCode": "YVA-0174-281126-1335-AG1",
+      "hashVersion": "yvae-canonical-json/1",
+      "contentHash": "3b1f…(64 hex)",
+      "sourceUpdatedAt": "2026-11-28T16:45:00+00:00",
+      "previousReceipt": null,
+      "payload": {
+        "sample": {
+          "code": "YVA-0174-281126-1335-AG1", "projectCode": "YVA", "type": "water", "category": "AMOSTRA",
+          "sequence": 1, "depthM": 0, "quantity": 200, "quantityUnit": "mL", "specification": null,
+          "conservation": "LONGMIRE", "preservative": null, "packaging": "Criobox", "boxPosition": "A1"
+        },
+        "collection": {
+          "fieldRecordId": "…", "campaignId": "…", "campaignName": "4ª Campanha - Primavera 2026", "campaignDay": 3,
+          "date": "2026-11-28", "time": "13:35", "startedAt": "2026-11-28T16:30:00+00:00",
+          "point": { "sia": "0174", "name": "Represa do Iraí", "municipality": "Pinhais" },
+          "latitude": -25.41, "longitude": -49.11, "coordinateSource": "gps", "gpsAccuracyM": 4.2,
+          "executionStatus": "executado", "relocationReason": null,
+          "team": { "name": "Equipe A", "members": ["Rafaela", "Vilmar"] },
+          "waterConditions": ["turva"], "weather": "nublado", "accessibility": "fácil",
+          "occurrence": { "has": false, "type": null, "description": null }
+        },
+        "parameters": [
+          { "parameterId": "ph", "label": "pH", "value": 7.1, "unit": null, "depthM": 0, "measuredTime": "13:40", "equipment": "Sonda", "biologColumn": "pH" },
+          { "parameterId": "dissolved_oxygen", "label": "Oxigênio dissolvido", "value": 6.8, "unit": "mg/L", "depthM": 0, "measuredTime": "13:40", "equipment": "Sonda", "biologColumn": "Oxigênio Dissolvido" }
+        ],
+        "photos": [{ "bucket": "photos", "path": "…", "caption": "Margem", "fileName": "a.jpg", "uploadedAt": "…" }]
+      }
+    }
+  ]
+}
+```
+
+Regras do item:
+
+- `type`: `water`, `blank`, `plankton`, `soil`, `air`, `tissue`. O branco de campo vem com `category: "BRANCO"`.
+- `depthM`: `0` = superfície; `null` = não informada. Não são a mesma coisa.
+- `conservation`: um de `ALCOOL_COM_CONGELAMENTO`, `ALCOOL_SEM_CONGELAMENTO`, `LONGMIRE`, `SILICA`, `FILTRO_CONGELADO`, `FILTRO_EM_ALCOOL_COM_REFRIGERACAO`, `FILTRO_EM_ALCOOL_SEM_REFRIGERACAO`, `AMOSTRA_BRUTA_RESFRIADA`, `AMOSTRA_BRUTA_CONGELADA`, `OUTRO` (texto em `preservative`).
+- `parameters`: todos os parâmetros medidos no ponto (registro de campo) da amostra, em todas as profundidades; a mesma lista vai em todas as amostras do ponto.
+- `photos`: só a referência; o arquivo não vai nesta versão.
+- `sampleCode` é o código da etiqueta e deve ser o código definitivo no Biolog. Formatos aceitos: `YVA-0136-071126-0905-AG1` (atual) e `YVA-071126-0136-AG1` (até 13/11/2026).
+- `sourceId` é a identidade estável da amostra no Yva'e: use-a como chave externa única, não o código nem a data.
+- `contentHash` = SHA-256 do JSON canônico de `payload` (chaves em ordem, sem espaços). Muda quando qualquer dado do item muda.
+- `previousReceipt` vem preenchido quando a amostra volta depois de um recibo: é uma correção (ou nova tentativa, se foi recusada). Não sobrescreva o que o laboratório já tem sem aceite.
+
+### `POST /samples/receipts`
+
+Corpo: `{ "receipts": [ … ] }`, de 1 a 500, um por amostra (sem repetir `sourceId`).
+
+```json
+{ "receipts": [
+  { "sourceId": "5faa0e4d-…", "contentHash": "3b1f…", "state": "registrada", "consumerSampleId": "uuid no Biolog", "consumerCode": "YVA-0174-281126-1335-AG1" },
+  { "sourceId": "…", "contentHash": "…", "state": "recusada", "reason": "Campanha sem correspondente no Biolog" }
+] }
+```
+
+- `state`: `registrada` (entrada criada), `divergente` (já existia e o conteúdo novo difere; precisa de `reason`), `recusada` (precisa de `reason`), `recebida_no_laboratorio` (chegada física, opcional, depois da `registrada`).
+- `contentHash` tem de ser o do item lido. Se a amostra mudou desde a leitura, a resposta é `stale` e ela continua na fila.
+
+Resposta: `{ "contract": "yvae-biolog/1", "results": [ { "sourceId": "…", "outcome": "accepted" | "stale" | "unknown" } ] }`.
+
+Recibo aceito com `registrada`, `divergente` ou `recebida_no_laboratorio`: a amostra passa a contar como exportada (código, tipo e número congelados) e não pode mais ser apagada no Yva'e.
+
+## Para ligar (por ambiente)
+
+1. Aplicar a migração.
+2. Definir `BIOLOG_INTEGRATION_ENABLED=true` e `BIOLOG_INTEGRATION_SECRET` (32 caracteres ou mais, aleatório; assina o cursor). `APP_ORIGIN` já existe.
+3. Registrar o cliente do Biolog, por SQL (o segredo em claro vai só para o Biolog):
+
+```sql
+select public.biolog_client_register('<clientId, ex.: biolog-gia>', '<sha256 do segredo, hexadecimal>', true);
+```
+
+Para desligar: `select public.biolog_client_register('<clientId>', '<mesmo hash>', false);` ou retirar a variável.
+
+## Limites conhecidos
+
+- A fila percebe mudança pela hora de atualização da amostra, do registro de campo e das medições. Uma medição apagada sem nenhuma outra gravação no ponto só volta na próxima mudança do registro.
+- A conexão não apaga nada no Biolog. Amostra que já está lá não pode ser retirada no Yva'e; amostra recusada pode.
+
+## Verificação
+
+`npx vitest run src/lib/integrations src/app/api/field-diary/samples src/lib/field-samples-biolog.test.ts`. A migração foi conferida em Postgres 16 local: fila, recibo, congelamento do código, trava de exclusão, volta à fila depois de correção e saída da fila quando só o carimbo de hora mudou.

@@ -8,8 +8,10 @@ import {
   MAX_SAMPLES_PER_ENTRY,
   SAMPLE_POSITION_MAX_LENGTH,
   describeSampleCounts,
+  biologStatusLabel,
   describeSampleDraft,
   exportedDateLabel,
+  isInBiolog,
   lastRemovableSample,
   sampleCodeOf,
   sampleCodeProblem,
@@ -324,6 +326,8 @@ function SampleCard({
   const details = describeSampleDraft(sample);
   const codeChanged = Boolean(sample.savedCode && code && sample.savedCode !== code);
   const exportedOn = exportedDateLabel(sample.exportedAt);
+  const inBiolog = isInBiolog(sample.biolog);
+  const biologLabel = biologStatusLabel(sample.biolog);
   const detailsId = `sample-details-${sample.id}`;
 
   return (
@@ -353,8 +357,10 @@ function SampleCard({
           <button
             type="button"
             onClick={onRemove}
+            disabled={inBiolog}
+            title={inBiolog ? "Esta amostra já está no Biolog e não pode ser retirada aqui." : undefined}
             aria-label={`Remover a amostra ${shortLabel}`}
-            className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl text-[var(--brand-danger)] transition hover:bg-red-50"
+            className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl text-[var(--brand-danger)] transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -376,7 +382,15 @@ function SampleCard({
         </p>
       ) : null}
 
-      {sample.exportedAt ? (
+      {biologLabel ? (
+        <p
+          role="status"
+          className={`mt-2 text-sm font-semibold ${sample.biolog?.state === "recusada" ? "text-[var(--brand-danger)]" : "text-[var(--brand-navy-strong)]"}`}
+        >
+          {biologLabel}.
+          {inBiolog ? " O código não muda mais e a amostra não pode ser retirada aqui." : " O Biolog tenta de novo na próxima busca; se o problema estiver no registro, corrija aqui e salve."}
+        </p>
+      ) : sample.exportedAt ? (
         <p className="mt-2 text-sm text-[var(--ink-soft)]">
           Já saiu na planilha do Biolog{exportedOn ? ` em ${exportedOn}` : ""}. O código não muda mais; se retirar a
           amostra aqui, retire também no Biolog.

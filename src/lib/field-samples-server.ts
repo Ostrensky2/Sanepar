@@ -1,6 +1,6 @@
 import "server-only";
 
-import { sortSamples, type FieldSample } from "@/lib/field-samples";
+import { sortSamples, type BiologStatus, type FieldSample } from "@/lib/field-samples";
 import { conservationTypes, isSampleTypeId, parseSampleCode } from "@/lib/field-standard";
 
 /**
@@ -86,4 +86,50 @@ function toNumber(value: number | string | null) {
 
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+type HandoffRow = {
+  sampleId: string;
+  state: BiologStatus["state"];
+  consumerCode: string | null;
+  reason: string | null;
+  lastReceiptAt: string;
+  changedSinceReceipt: boolean;
+};
+
+type RpcClient = {
+  rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: DatabaseError | null }>;
+};
+
+/**
+ * Situação no Biolog das amostras destes registros (conexão yvae-biolog/1).
+ * null = não deu para consultar (banco sem a migration 20261129120000, por exemplo).
+ */
+export async function readBiologStatus(supabase: RpcClient, entryIds: string[]): Promise<Map<string, BiologStatus> | null> {
+  if (!entryIds.length) return new Map();
+  let data: unknown;
+  try {
+    const result = await supabase.rpc("biolog_handoffs_for_entries", { p_consumer: "biolog", p_entry_ids: entryIds });
+    if (result.error) return null;
+    data = result.data;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(data)) return null;
+  const statuses = new Map<string, BiologStatus>();
+  for (const row of data as HandoffRow[]) {
+    statuses.set(row.sampleId, {
+      state: row.state,
+      at: row.lastReceiptAt,
+      consumerCode: row.consumerCode ?? null,
+      reason: row.reason ?? null,
+      changedSinceReceipt: Boolean(row.changedSinceReceipt),
+    });
+  }
+  return statuses;
+}
+
+export function withBiologStatus(samples: FieldSample[], statuses: Map<string, BiologStatus> | null): FieldSample[] {
+  if (!statuses?.size) return samples;
+  return samples.map((sample) => ({ ...sample, biolog: statuses.get(sample.id) ?? null }));
 }

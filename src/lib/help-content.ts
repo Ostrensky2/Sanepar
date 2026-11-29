@@ -67,6 +67,18 @@ export const teamRules: TeamRule[] = [
     ],
     modules: ["Diário de campo", "Campanhas e resultados"],
   },
+  {
+    title: "Amostra que já está no Biolog não sai do Yva’e",
+    summary:
+      "O Biolog busca sozinho as amostras registradas aqui, com as coordenadas, a hora e os parâmetros medidos no ponto, e devolve um recibo. Com o selo “No Biolog”, a amostra já tem entrada no laboratório: o código fica fixo e ela não pode ser retirada aqui.",
+    steps: [
+      "Selo “No Biolog em dd/mm”: o laboratório já tem a entrada da amostra. Não precisa digitar nada no Biolog.",
+      "Corrigiu a data, a hora, o ponto, as coordenadas ou um parâmetro depois do selo? O selo passa a dizer “correção pendente de envio”: a correção vai sozinha para o Biolog, que a mostra ao laboratório para aceitar, sem apagar o que já está lá.",
+      "Selo “Recusada pelo Biolog”: leia o motivo. Se for algo do registro, corrija e salve; o Biolog tenta de novo na próxima busca.",
+      "Amostra lançada por engano e já no Biolog: peça ao laboratório para tratar lá. Aqui ela não pode ser retirada.",
+    ],
+    modules: ["Diário de campo"],
+  },
 ];
 
 /** Regras para toda a equipe que aparecem no painel "?" deste módulo. */

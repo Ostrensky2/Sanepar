@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import {
   MAX_SAMPLES_PER_ENTRY,
+  isInBiolog,
   normalizeSampleInput,
   safeProjectCode,
   sortSamples,
@@ -12,6 +13,8 @@ import {
 import {
   SAMPLES_TABLE as TABLE,
   isMissingSamplesTable,
+  readBiologStatus,
+  withBiologStatus,
   samplesFromRows as fromRows,
   type SampleRow,
 } from "@/lib/field-samples-server";
@@ -78,7 +81,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Não foi possível consultar as amostras deste registro." }, { status: 500 });
   }
 
-  return NextResponse.json({ available: true, samples: fromRows(data ?? []) }, { headers: NO_STORE });
+  const statuses = entryId ? await readBiologStatus(supabase, [entryId]) : null;
+  return NextResponse.json(
+    { available: true, samples: withBiologStatus(fromRows(data ?? []), statuses) },
+    { headers: NO_STORE },
+  );
 }
 
 export async function PUT(request: Request) {
@@ -252,6 +259,22 @@ async function writeSamples(request: Request) {
   }
 
   if (idsToRemove.length) {
+    // Amostra que já entrou no Biolog não sai daqui: o laboratório já tem a entrada dela.
+    const statuses = await readBiologStatus(supabase, [entryId]);
+    const received = existingRows.filter((row) => idsToRemove.includes(row.id) && isInBiolog(statuses?.get(row.id)));
+
+    if (received.length) {
+      return NextResponse.json(
+        {
+          error:
+            `A amostra ${received.map((row) => row.sample_code).join(", ")} já está no Biolog e não pode ser retirada aqui. ` +
+            "Nada foi alterado nas amostras.",
+          samples: withBiologStatus(fromRows(existingRows), statuses),
+        },
+        { status: 409 },
+      );
+    }
+
     const removal = await supabase.from(TABLE).delete().eq("entry_id", entryId).in("id", idsToRemove);
 
     if (removal.error) {
@@ -299,7 +322,11 @@ async function writeSamples(request: Request) {
     changedBy: auth.session?.name || auth.session?.email || null,
   });
 
-  return NextResponse.json({ available: true, samples: savedSamples }, { headers: NO_STORE });
+  const statusesAfter = await readBiologStatus(supabase, [entryId]);
+  return NextResponse.json(
+    { available: true, samples: withBiologStatus(savedSamples, statusesAfter) },
+    { headers: NO_STORE },
+  );
 }
 
 type SupabaseClient = NonNullable<ReturnType<typeof createOptionalSupabaseClient>>;
