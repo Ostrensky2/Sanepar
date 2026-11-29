@@ -73,12 +73,16 @@ export type FieldSample = {
 
 /** O que o Biolog respondeu sobre a amostra. */
 export type BiologStatus = {
-  state: "registrada" | "divergente" | "recusada" | "recebida_no_laboratorio";
+  /**
+   * "em_conferencia": o Biolog segurou a amostra para um coordenador ou a supervisora
+   * conferir antes de importar (possível duplicidade, campanha sem correspondente...).
+   */
+  state: "registrada" | "divergente" | "recusada" | "recebida_no_laboratorio" | "em_conferencia";
   /** Quando chegou o último recibo (ISO). */
   at: string;
   /** Código da amostra no Biolog, quando ele informou. */
   consumerCode: string | null;
-  /** Motivo, para recusada ou divergente. */
+  /** Motivo, para recusada, em conferência ou divergente. */
   reason: string | null;
   /** Algo da amostra ou do ponto mudou depois do recibo: vai de novo para o Biolog como correção. */
   changedSinceReceipt: boolean;
@@ -86,7 +90,12 @@ export type BiologStatus = {
 
 /** Amostra que está no Biolog não pode ser retirada no Yva'e. */
 export function isInBiolog(status: BiologStatus | null | undefined) {
-  return Boolean(status && status.state !== "recusada");
+  return Boolean(status && status.state !== "recusada" && status.state !== "em_conferencia");
+}
+
+/** O Biolog não importou (recusou ou segurou para conferência): pede atenção de quem cuida do registro. */
+export function needsBiologAttention(status: BiologStatus | null | undefined) {
+  return Boolean(status && (status.state === "recusada" || status.state === "em_conferencia"));
 }
 
 /** Frase curta para o selo da amostra. */
@@ -94,17 +103,39 @@ export function biologStatusLabel(status: BiologStatus | null | undefined) {
   if (!status) return "";
   const on = exportedDateLabel(status.at);
   const when = on ? ` em ${on}` : "";
-  if (status.changedSinceReceipt && status.state !== "recusada") return `No Biolog${when}; correção pendente de envio`;
+  const since = on ? ` desde ${on}` : "";
+  if (status.changedSinceReceipt && isInBiolog(status)) return `No Biolog${when}; correção pendente de envio`;
   switch (status.state) {
     case "registrada":
-      return `No Biolog${when}`;
+      return `Já importada pelo Biolog${when}`;
     case "recebida_no_laboratorio":
       return `Recebida no laboratório${when}`;
     case "divergente":
       return `No Biolog${when}, com divergência: ${status.reason ?? "o laboratório vai conferir"}`;
     case "recusada":
       return `Recusada pelo Biolog${when}: ${status.reason ?? "sem motivo informado"}`;
+    case "em_conferencia":
+      return `Aguardando conferência no Biolog${since}: ${status.reason ?? "sem motivo informado"}`;
   }
+}
+
+/** O que fazer com a amostra, conforme a situação no Biolog (complementa o selo). */
+export function biologStatusGuidance(status: BiologStatus | null | undefined) {
+  if (!status) return "";
+  if (status.state === "em_conferencia") {
+    return status.changedSinceReceipt
+      ? "O registro foi corrigido aqui depois disso: na próxima importação o Biolog confere de novo."
+      : "Um coordenador ou a supervisora confere no Biolog antes de importar. Se a data, o ponto, as coordenadas ou a campanha estiverem errados, corrija aqui e salve: na próxima importação o Biolog confere de novo.";
+  }
+  if (status.state === "recusada") {
+    return status.changedSinceReceipt
+      ? "O registro foi corrigido aqui depois disso: na próxima importação o Biolog tenta de novo."
+      : "Se o problema estiver no registro, corrija aqui e salve: na próxima importação o Biolog tenta de novo.";
+  }
+  if (status.changedSinceReceipt) {
+    return "Na próxima importação o Biolog mostra a correção a quem confere lá; a amostra no Biolog só muda com o aceite deles. O código não muda mais e a amostra não pode ser retirada aqui.";
+  }
+  return "Correções desta amostra são feitas no Biolog. O código não muda mais e a amostra não pode ser retirada aqui.";
 }
 
 /** Amostra como está no formulário: os números ainda são o texto digitado. */

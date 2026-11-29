@@ -14,8 +14,27 @@ export const CONTRACT = "yvae-biolog/1";
 export const CONSUMER = "biolog";
 export const HASH_VERSION = "yvae-canonical-json/1";
 
-export const RECEIPT_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio"] as const;
+export const RECEIPT_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio", "em_conferencia"] as const;
 export type ReceiptState = (typeof RECEIPT_STATES)[number];
+/** O que fica gravado: "em_conferencia" vira "recusada" com o motivo marcado (ver storedReceipt). */
+export type StoredReceiptState = Exclude<ReceiptState, "em_conferencia">;
+
+/**
+ * "em_conferencia": o Biolog segurou a amostra para um coordenador ou a supervisora
+ * conferir (possível duplicidade, campanha sem correspondente, data fora das fases...).
+ * Fica gravada como "recusada" com o motivo começando por este prefixo: assim a amostra
+ * continua voltando na fila, pode ser corrigida e retirada no Yva'e, e o banco não muda.
+ * É também o que o Biolog manda para um Yva'e que ainda não conhece o estado novo.
+ */
+export const REVIEW_REASON_PREFIX = "Em conferência no Biolog: ";
+const REVIEW_REASON = /^\s*em\s+confer[eê]ncia\s+no\s+biolog\s*:\s*/i;
+const REASON_MAX = 500;
+
+/** Motivo de uma recusa que na verdade é "aguardando conferência"; null quando é recusa de fato. */
+export function reviewReason(state: string, reason: string | null | undefined): string | null {
+  if (state !== "recusada" || !reason || !REVIEW_REASON.test(reason)) return null;
+  return reason.replace(REVIEW_REASON, "").trim() || "sem motivo informado";
+}
 
 type Row = Record<string, unknown>;
 
@@ -26,7 +45,7 @@ export type SourceRow = {
   readings: Row[] | null;
   sourceUpdatedAt: string | null;
   handoff: {
-    state: ReceiptState;
+    state: StoredReceiptState;
     contentHash: string;
     consumerSampleId: string | null;
     consumerCode: string | null;
@@ -110,7 +129,7 @@ export type QueueItem = {
   contentHash: string;
   sourceUpdatedAt: string | null;
   /** Último recibo deste destino, quando a amostra volta por ter mudado depois dele. */
-  previousReceipt: { state: ReceiptState; contentHash: string; consumerCode: string | null; at: string } | null;
+  previousReceipt: { state: StoredReceiptState; contentHash: string; consumerCode: string | null; at: string } | null;
   payload: SamplePayload;
 };
 
@@ -225,6 +244,13 @@ const optional = (value: unknown, max: number): string | null | undefined => {
   return typeof value === "string" && value.length <= max ? value : undefined;
 };
 
+/** Como o recibo fica gravado no Yva'e (ver REVIEW_REASON_PREFIX). */
+export function storedReceipt(receipt: ReceiptInput): Omit<ReceiptInput, "state"> & { state: StoredReceiptState } {
+  if (receipt.state !== "em_conferencia") return { ...receipt, state: receipt.state };
+  const reason = REVIEW_REASON.test(receipt.reason ?? "") ? receipt.reason ?? "" : `${REVIEW_REASON_PREFIX}${receipt.reason ?? ""}`;
+  return { ...receipt, state: "recusada", reason: reason.slice(0, REASON_MAX) };
+}
+
 /** Valida um recibo enviado pelo Biolog; null = inválido. */
 export function parseReceipt(raw: unknown): ReceiptInput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -233,11 +259,11 @@ export function parseReceipt(raw: unknown): ReceiptInput | null {
   if (Object.keys(r).some((key) => !allowed.includes(key))) return null;
   const consumerSampleId = optional(r.consumerSampleId, 120);
   const consumerCode = optional(r.consumerCode, 120);
-  const reason = optional(r.reason, 500);
+  const reason = optional(r.reason, REASON_MAX);
   if (typeof r.sourceId !== "string" || !UUID.test(r.sourceId)) return null;
   if (typeof r.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(r.contentHash)) return null;
   if (!RECEIPT_STATES.includes(r.state as ReceiptState)) return null;
   if (consumerSampleId === undefined || consumerCode === undefined || reason === undefined) return null;
-  if ((r.state === "recusada" || r.state === "divergente") && !reason) return null;
+  if ((r.state === "recusada" || r.state === "divergente" || r.state === "em_conferencia") && !reason) return null;
   return { sourceId: r.sourceId, contentHash: r.contentHash, state: r.state as ReceiptState, consumerSampleId, consumerCode, reason };
 }

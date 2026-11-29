@@ -15,6 +15,7 @@ import {
 } from "@/lib/field-parameters";
 import { fetchEntryReadings } from "@/lib/field-parameters-client";
 import {
+  biologStatusGuidance,
   biologStatusLabel,
   describeSampleCounts,
   describeSampleDetails,
@@ -231,9 +232,9 @@ function SamplesSection({ entryId }: { entryId: string }) {
                 </p>
                 {sample.biolog ? (
                   <p
-                    className={`mt-1 text-xs font-semibold ${sample.biolog.state === "recusada" ? "text-[var(--brand-danger)]" : "text-[var(--brand-navy-strong)]"}`}
+                    className={`mt-1 text-xs font-semibold ${sample.biolog.state === "recusada" ? "text-[var(--brand-danger)]" : sample.biolog.state === "em_conferencia" ? "text-amber-900" : "text-[var(--brand-navy-strong)]"}`}
                   >
-                    {biologStatusLabel(sample.biolog)}.
+                    {biologStatusLabel(sample.biolog)}. {biologStatusGuidance(sample.biolog)}
                   </p>
                 ) : sample.exportedAt ? (
                   <p className="mt-1 text-xs text-[var(--ink-soft)]">

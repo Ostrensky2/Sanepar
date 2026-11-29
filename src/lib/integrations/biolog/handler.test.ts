@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "../tape/canonical";
-import { buildItem, parseReceipt, unchangedSinceReceipt, type SourceRow } from "./protocol";
+import {
+  REVIEW_REASON_PREFIX, buildItem, parseReceipt, reviewReason, storedReceipt, unchangedSinceReceipt, type SourceRow,
+} from "./protocol";
 
 // Conexão Yva'e → Biolog: fila de amostras com contexto de campo e parâmetros
 // ambientais, recibo conferido pelo hash, cursor assinado e cliente obrigatório.
@@ -129,6 +131,30 @@ describe("item do contrato yvae-biolog/1", () => {
     expect(parseReceipt({ ...ok, extra: 1 })).toBeNull();
     expect(parseReceipt({ ...ok, state: "recusada" })).toBeNull();
     expect(parseReceipt({ ...ok, state: "recusada", reason: "Campanha sem correspondente" })).not.toBeNull();
+    expect(parseReceipt({ ...ok, state: "em_conferencia" })).toBeNull();
+    expect(parseReceipt({ ...ok, state: "em_conferencia", reason: "Mesmo ponto e data da 0412" })).toMatchObject({ state: "em_conferencia" });
+  });
+
+  it("guarda 'em conferência' como recusa marcada, para a amostra continuar voltando na fila", () => {
+    const base = { sourceId: id(1), contentHash: "a".repeat(64), consumerSampleId: null, consumerCode: null };
+    const held = storedReceipt({ ...base, state: "em_conferencia", reason: "Mesmo SIA e data da amostra 0412 (id 98)" });
+    expect(held).toMatchObject({ state: "recusada", reason: `${REVIEW_REASON_PREFIX}Mesmo SIA e data da amostra 0412 (id 98)` });
+    // O Biolog que ainda manda "recusada" com o prefixo, ou já prefixa o motivo: nada muda.
+    const prefixed = { ...base, state: "em_conferencia" as const, reason: "Em conferência no Biolog: data fora das fases" };
+    expect(storedReceipt(prefixed).reason).toBe("Em conferência no Biolog: data fora das fases");
+    expect(storedReceipt({ ...base, state: "registrada", reason: null })).toMatchObject({ state: "registrada", reason: null });
+    // Cabe na coluna do motivo (até 500 caracteres) mesmo com o prefixo.
+    expect(storedReceipt({ ...base, state: "em_conferencia", reason: "x".repeat(500) }).reason).toHaveLength(500);
+  });
+
+  it("reconhece a recusa marcada como conferência, e só ela", () => {
+    expect(reviewReason("recusada", "Em conferência no Biolog: Campanha do Yva'e sem correspondente no Biolog")).toBe(
+      "Campanha do Yva'e sem correspondente no Biolog",
+    );
+    expect(reviewReason("recusada", "em conferencia no biolog:   data fora das fases")).toBe("data fora das fases");
+    expect(reviewReason("recusada", "Campanha sem correspondente")).toBeNull();
+    expect(reviewReason("divergente", "Em conferência no Biolog: x")).toBeNull();
+    expect(reviewReason("recusada", null)).toBeNull();
   });
 });
 
@@ -212,6 +238,29 @@ describe("API", () => {
     expect(saved).toHaveBeenCalledWith([
       { sampleId: id(1), contentHash: buildItem(row(1)).contentHash, state: "registrada", consumerSampleId: "b-1", consumerCode: "YVA-0174-281126-1335-AG1", reason: null },
     ]);
+  });
+
+  it("aceita 'em_conferencia' e grava como recusa marcada, sem tirar a amostra da fila", async () => {
+    const saved = vi.fn();
+    route({
+      biolog_sample_rows: () => [row(1)],
+      biolog_sample_receipt: (args) => { saved(args.p_items); return 1; },
+    });
+    const res = await call("/samples/receipts", {
+      method: "POST",
+      body: JSON.stringify({
+        receipts: [{
+          sourceId: id(1), contentHash: buildItem(row(1)).contentHash, state: "em_conferencia",
+          reason: "Já existe amostra do SIA 0174 em 28/11 (YVA-0174-281126-AG1, id 4410)",
+        }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).results).toEqual([{ sourceId: id(1), outcome: "accepted" }]);
+    expect(saved).toHaveBeenCalledWith([{
+      sampleId: id(1), contentHash: buildItem(row(1)).contentHash, state: "recusada", consumerSampleId: null, consumerCode: null,
+      reason: "Em conferência no Biolog: Já existe amostra do SIA 0174 em 28/11 (YVA-0174-281126-AG1, id 4410)",
+    }]);
   });
 
   it("recusa lote com recibo inválido ou repetido sem gravar nada", async () => {

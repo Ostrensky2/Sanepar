@@ -84,6 +84,15 @@ export const MAJOR_RELEASES: MajorRelease[] = [
     ],
     updates: [
       {
+        version: "2.1.9",
+        date: "29/11/2026",
+        items: [
+          "Conferência no Biolog: quando o Biolog acha sinal de que uma coleta já está lá (mesmo ponto e data, coordenadas próximas, código repetido) ou a campanha e a data não batem, ele não importa a amostra e pede conferência. Aqui a amostra mostra “Aguardando conferência no Biolog” com o motivo. Se o registro estiver errado, corrija e salve; se estiver certo, um coordenador ou a supervisora confirma no Biolog.",
+          "Diário de campo e Campanhas: aviso amarelo no alto com as amostras aguardando conferência ou recusadas pelo Biolog, com o motivo de cada uma e o atalho para o registro.",
+          "Amostra já importada mostra “Já importada pelo Biolog em dd/mm”: as correções dela são feitas no Biolog. A importação é feita só pelo botão “Importar do Yva’e” no Biolog, sem busca automática.",
+        ],
+      },
+      {
         version: "2.1.8",
         date: "29/11/2026",
         items: [

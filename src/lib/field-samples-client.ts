@@ -181,7 +181,7 @@ export function readSamples(value: unknown): FieldSample[] {
   return samples;
 }
 
-const BIOLOG_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio"] as const;
+const BIOLOG_STATES = ["registrada", "divergente", "recusada", "recebida_no_laboratorio", "em_conferencia"] as const;
 
 /** Situação no Biolog que a rota manda junto com a amostra; sem ela a tela não mostra o selo nem trava a retirada. */
 function readBiologStatus(value: unknown): BiologStatus | null {

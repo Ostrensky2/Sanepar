@@ -2,6 +2,7 @@ import "server-only";
 
 import { sortSamples, type BiologStatus, type FieldSample } from "@/lib/field-samples";
 import { conservationTypes, isSampleTypeId, parseSampleCode } from "@/lib/field-standard";
+import { reviewReason } from "@/lib/integrations/biolog/protocol";
 
 /**
  * Amostras do ponto no banco (tabela field_diary_samples), usadas pela rota das
@@ -98,7 +99,7 @@ function toNumber(value: number | string | null) {
 
 type HandoffRow = {
   sampleId: string;
-  state: BiologStatus["state"];
+  state: Exclude<BiologStatus["state"], "em_conferencia">;
   consumerCode: string | null;
   reason: string | null;
   lastReceiptAt: string;
@@ -125,16 +126,20 @@ export async function readBiologStatus(supabase: RpcClient, entryIds: string[]):
   }
   if (!Array.isArray(data)) return null;
   const statuses = new Map<string, BiologStatus>();
-  for (const row of data as HandoffRow[]) {
-    statuses.set(row.sampleId, {
-      state: row.state,
-      at: row.lastReceiptAt,
-      consumerCode: row.consumerCode ?? null,
-      reason: row.reason ?? null,
-      changedSinceReceipt: Boolean(row.changedSinceReceipt),
-    });
-  }
+  for (const row of data as HandoffRow[]) statuses.set(row.sampleId, biologStatusFromHandoff(row));
   return statuses;
+}
+
+/** Recibo gravado → situação na tela. A recusa marcada "Em conferência no Biolog" vira "em_conferencia". */
+export function biologStatusFromHandoff(row: Omit<HandoffRow, "sampleId">): BiologStatus {
+  const review = reviewReason(row.state, row.reason);
+  return {
+    state: review ? "em_conferencia" : row.state,
+    at: row.lastReceiptAt,
+    consumerCode: row.consumerCode ?? null,
+    reason: review ?? row.reason ?? null,
+    changedSinceReceipt: Boolean(row.changedSinceReceipt),
+  };
 }
 
 export function withBiologStatus(samples: FieldSample[], statuses: Map<string, BiologStatus> | null): FieldSample[] {
