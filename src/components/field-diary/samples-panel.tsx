@@ -9,6 +9,7 @@ import {
   SAMPLE_POSITION_MAX_LENGTH,
   SAMPLE_MANUAL_CODE_MAX_LENGTH,
   describeSampleCounts,
+  biologStatusGuidance,
   biologStatusLabel,
   describeSampleDraft,
   exportedDateLabel,
@@ -391,10 +392,9 @@ function SampleCard({
       {biologLabel ? (
         <p
           role="status"
-          className={`mt-2 text-sm font-semibold ${sample.biolog?.state === "recusada" ? "text-[var(--brand-danger)]" : "text-[var(--brand-navy-strong)]"}`}
+          className={`mt-2 text-sm font-semibold ${biologToneClass(sample.biolog?.state)}`}
         >
-          {biologLabel}.
-          {inBiolog ? " O código não muda mais e a amostra não pode ser retirada aqui." : " O Biolog tenta de novo na próxima busca; se o problema estiver no registro, corrija aqui e salve."}
+          {biologLabel}. {biologStatusGuidance(sample.biolog)}
         </p>
       ) : sample.exportedAt ? (
         <p className="mt-2 text-sm text-[var(--ink-soft)]">
@@ -550,4 +550,11 @@ function ConflictAlert({
       </div>
     </div>
   );
+}
+
+/** Cor do aviso do Biolog: vermelho para recusa, âmbar para conferência, azul para o resto. */
+function biologToneClass(state: string | undefined) {
+  if (state === "recusada") return "text-[var(--brand-danger)]";
+  if (state === "em_conferencia") return "text-amber-900";
+  return "text-[var(--brand-navy-strong)]";
 }

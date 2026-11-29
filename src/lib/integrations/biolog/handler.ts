@@ -5,7 +5,7 @@ import { checkRateLimit } from "@/lib/api-auth";
 import { createAuthAdminClient } from "@/lib/supabase-auth";
 import { sha256 } from "../tape/canonical";
 import {
-  CONSUMER, CONTRACT, buildItem, parseReceipt, unchangedSinceReceipt,
+  CONSUMER, CONTRACT, buildItem, parseReceipt, storedReceipt, unchangedSinceReceipt,
   type QueueItem, type ReceiptInput, type SourceRow,
 } from "./protocol";
 
@@ -15,7 +15,9 @@ import {
  *   GET  /api/integrations/biolog/samples/queue?cursor=&limit=
  *        amostras que ainda não têm recibo do Biolog, ou que mudaram depois dele.
  *   POST /api/integrations/biolog/samples/receipts
- *        um recibo por amostra: registrada, divergente, recusada ou recebida_no_laboratorio.
+ *        um recibo por amostra: registrada, divergente, recusada, recebida_no_laboratorio ou
+ *        em_conferencia (o Biolog segurou a amostra para conferência humana; fica gravada
+ *        como recusada com o motivo marcado, para continuar voltando na fila).
  *
  * O Biolog se identifica como cliente registrado (Authorization: Basic clientId:segredo;
  * o Yva'e guarda só o hash do segredo). A API fica desligada enquanto
@@ -178,7 +180,7 @@ async function writeReceipts(config: Config, clientId: string, req: Request) {
   if (accepted.length) {
     await rpc<number>(db, "biolog_sample_receipt", {
       p_client_id: clientId, p_consumer: CONSUMER,
-      p_items: accepted.map((r) => ({
+      p_items: accepted.map(storedReceipt).map((r) => ({
         sampleId: r.sourceId, contentHash: r.contentHash, state: r.state,
         consumerSampleId: r.consumerSampleId, consumerCode: r.consumerCode, reason: r.reason,
       })),

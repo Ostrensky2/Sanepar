@@ -1,6 +1,6 @@
 # Conexão Yva'e → Biolog (amostras de campo com recibo)
 
-Atualizado em 29/11/2026. Contrato **`yvae-biolog/1`**. O Biolog busca sozinho, no Yva'e, as amostras de campo com os dados e metadados da coleta (coordenadas, data e hora, ponto, equipe, condições) e os parâmetros ambientais medidos no ponto (pH, oxigênio dissolvido, temperatura...), cria a entrada delas no módulo de amostras e devolve um recibo por amostra. **Ainda não publicada nem ligada em produção.**
+Atualizado em 29/11/2026 (versão 2.1.9). Contrato **`yvae-biolog/1`**. O Biolog busca no Yva'e, quando um administrador, coordenador ou a supervisora toca em "Importar do Yva'e" (sem busca agendada), as amostras de campo com os dados e metadados da coleta (coordenadas, data e hora, ponto, equipe, condições) e os parâmetros ambientais medidos no ponto (pH, oxigênio dissolvido, temperatura...), cria a entrada delas no módulo de amostras e devolve um recibo por amostra. Publicada em 29/11/2026 (2.1.7); API ligada em produção às 10:50 de 29/11 (horário de Brasília); falta registrar o cliente do Biolog.
 
 A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'e aceita o recibo. Até lá ela continua na fila.
 
@@ -14,12 +14,13 @@ A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'
 | `src/lib/integrations/biolog/handler.ts` | A API: fila e recibos. |
 | `src/app/api/integrations/biolog/[...path]/route.ts` | Rota da API. |
 | `src/app/api/field-diary/samples/route.ts` | Mostra a situação no Biolog e recusa retirar amostra que já está lá. |
-| `src/components/field-diary/samples-panel.tsx`, `view.tsx` | Selo da amostra: “No Biolog em dd/mm”, “correção pendente de envio”, “Recusada pelo Biolog: motivo”, “Recebida no laboratório”. |
+| `src/components/field-diary/samples-panel.tsx`, `view.tsx` | Selo da amostra: “Já importada pelo Biolog em dd/mm” (correções no Biolog), “correção pendente de envio”, “Aguardando conferência no Biolog: motivo”, “Recusada pelo Biolog: motivo”, “Recebida no laboratório”. |
+| `src/app/api/field-diary/biolog-pending/route.ts`, `src/components/field-diary/biolog-pending-notice.tsx` | Aviso no alto do Diário de campo e das Campanhas com as amostras aguardando conferência ou recusadas, o motivo e o atalho para o registro (2.1.9). Só leitura. |
 | `src/lib/help-content.ts` | Regra nova na Ajuda, em “Regras para toda a equipe”. |
 
 ## Autenticação
 
-Servidor a servidor. O Biolog manda `Authorization: Basic base64(clientId:segredo)` em toda chamada; o Yva'e guarda só o SHA-256 do segredo. Não há tela de consentimento nem token a renovar: a busca agendada do Biolog funciona sem ninguém logado. Para cortar o acesso, desative o cliente (abaixo). Cada leitura e cada lote de recibos fica em `private.biolog_audit`.
+Servidor a servidor. O Biolog manda `Authorization: Basic base64(clientId:segredo)` em toda chamada; o Yva'e guarda só o SHA-256 do segredo. Não há tela de consentimento nem token a renovar. A busca é só manual, pelo botão no Biolog. Para cortar o acesso, desative o cliente (abaixo). Cada leitura e cada lote de recibos fica em `private.biolog_audit`.
 
 ## API
 
@@ -96,7 +97,8 @@ Corpo: `{ "receipts": [ … ] }`, de 1 a 500, um por amostra (sem repetir `sourc
 ] }
 ```
 
-- `state`: `registrada` (entrada criada), `divergente` (já existia e o conteúdo novo difere; precisa de `reason`), `recusada` (precisa de `reason`), `recebida_no_laboratorio` (chegada física, opcional, depois da `registrada`).
+- `state`: `registrada` (entrada criada), `divergente` (já existia e o conteúdo novo difere; precisa de `reason`), `recusada` (precisa de `reason`; só para "Não importar" e Desfazer), `recebida_no_laboratorio` (chegada física, opcional, depois da `registrada`), `em_conferencia` (a partir da 2.1.9: o Biolog segurou a amostra para conferência humana, por possível duplicidade, campanha sem correspondente, data fora das fases ou dado faltando; precisa de `reason`, até 500 caracteres, dizendo qual trava disparou e qual amostra do Biolog parece ser a mesma).
+- `em_conferencia` fica gravado como `recusada` com o motivo começando por `Em conferência no Biolog: ` (cortado em 500 caracteres). Por isso a amostra continua voltando na fila até receber `registrada` ou `recusada`, pode ser corrigida e retirada no Yva'e, e `previousReceipt.state` aparece como `recusada`. O Biolog que ainda manda `recusada` com esse prefixo (Yva'e 2.1.8 responde `400 invalid_receipt` para `em_conferencia`) tem o mesmo efeito. Nenhuma mudança no banco.
 - `contentHash` tem de ser o do item lido. Se a amostra mudou desde a leitura, a resposta é `stale` e ela continua na fila.
 
 Resposta: `{ "contract": "yvae-biolog/1", "results": [ { "sourceId": "…", "outcome": "accepted" | "stale" | "unknown" } ] }`.
@@ -118,8 +120,9 @@ Para desligar: `select public.biolog_client_register('<clientId>', '<mesmo hash>
 ## Limites conhecidos
 
 - A fila percebe mudança pela hora de atualização da amostra, do registro de campo e das medições. Uma medição apagada sem nenhuma outra gravação no ponto só volta na próxima mudança do registro.
-- A conexão não apaga nada no Biolog. Amostra que já está lá não pode ser retirada no Yva'e; amostra recusada pode.
+- A conexão não apaga nada no Biolog. Amostra que já está lá não pode ser retirada no Yva'e; amostra recusada ou em conferência pode.
+- Depois de importada, a amostra ainda pode ser corrigida no Yva'e (o registro de campo serve a outras telas), mas a correção só chega ao Biolog como `divergente`, para aceite humano lá. O selo diz que as correções da amostra são feitas no Biolog.
 
 ## Verificação
 
-`npx vitest run src/lib/integrations src/app/api/field-diary/samples src/lib/field-samples-biolog.test.ts`. A migração foi conferida em Postgres 16 local: fila, recibo, congelamento do código, trava de exclusão, volta à fila depois de correção e saída da fila quando só o carimbo de hora mudou.
+`npx vitest run src/lib/integrations src/app/api/field-diary/samples src/app/api/field-diary/biolog-pending src/lib/field-samples-biolog.test.ts`. A migração foi conferida em Postgres 16 local: fila, recibo, congelamento do código, trava de exclusão, volta à fila depois de correção e saída da fila quando só o carimbo de hora mudou.

@@ -73,6 +73,7 @@ import {
   type FieldRecordSaveOutcome,
 } from "@/lib/field-collection-client";
 import { DeviceStateBadge, FieldOutboxNotice } from "@/components/field-diary/outbox-notice";
+import { BiologPendingNotice } from "@/components/field-diary/biolog-pending-notice";
 import { useFieldOutbox } from "@/components/field-outbox-sync";
 import { findFieldOutboxRecord, mergeEntriesWithOutbox } from "@/lib/field-outbox";
 import { FIELD_OUTBOX_SYNCED_EVENT, submitFieldRecord } from "@/lib/field-record-sync";
@@ -683,6 +684,13 @@ export function FieldDiaryPageContent({
       ) : null}
 
       {!readOnly ? <FieldOutboxNotice records={outboxRecords} /> : null}
+
+      <BiologPendingNotice
+        campaignId={activeCampaignId}
+        campaignName={activeCampaignName}
+        entries={entries}
+        onOpenEntry={setViewEntry}
+      />
 
       {message ? (
         <div className="rounded-2xl border border-[var(--line-ghost)] bg-white px-4 py-3 text-sm font-semibold text-[var(--brand-navy-strong)] shadow-[var(--shadow-soft)]">

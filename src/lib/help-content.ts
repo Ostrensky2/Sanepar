@@ -71,14 +71,16 @@ export const teamRules: TeamRule[] = [
   {
     title: "Amostra que já está no Biolog não sai do Yva’e",
     summary:
-      "O Biolog busca sozinho as amostras registradas aqui, com as coordenadas, a hora e os parâmetros medidos no ponto, e devolve um recibo. Com o selo “No Biolog”, a amostra já tem entrada no laboratório: o código fica fixo e ela não pode ser retirada aqui.",
+      "Quem importa é o Biolog: um administrador, coordenador ou a supervisora toca em “Importar do Yva’e” lá, e só entra o que ainda não foi importado. Cada amostra leva as coordenadas, a hora e os parâmetros medidos no ponto, e o Biolog devolve um recibo. Com o selo “Já importada pelo Biolog”, o código fica fixo, a amostra não pode ser retirada aqui e as correções dela são feitas no Biolog.",
     steps: [
-      "Selo “No Biolog em dd/mm”: o laboratório já tem a entrada da amostra. Não precisa digitar nada no Biolog.",
-      "Corrigiu a data, a hora, o ponto, as coordenadas ou um parâmetro depois do selo? O selo passa a dizer “correção pendente de envio”: a correção vai sozinha para o Biolog, que a mostra ao laboratório para aceitar, sem apagar o que já está lá.",
-      "Selo “Recusada pelo Biolog”: leia o motivo. Se for algo do registro, corrija e salve; o Biolog tenta de novo na próxima busca.",
+      "Selo “Já importada pelo Biolog em dd/mm”: o laboratório já tem a entrada da amostra. Não precisa digitar nada no Biolog.",
+      "Corrigiu a data, a hora, o ponto, as coordenadas ou um parâmetro depois do selo? O selo passa a dizer “correção pendente de envio”: na próxima importação o Biolog mostra a correção a quem confere lá, sem apagar o que já está lá.",
+      "Selo “Aguardando conferência no Biolog”: o Biolog não importou porque achou sinal de que a coleta já pode estar lá (mesmo ponto e data, coordenadas próximas, código repetido) ou porque a campanha ou a data não batem. Leia o motivo. Se o registro estiver errado, corrija aqui e salve; se estiver certo, um coordenador ou a supervisora confirma no Biolog.",
+      "Selo “Recusada pelo Biolog”: leia o motivo. Se for algo do registro, corrija e salve; o Biolog tenta de novo na próxima importação.",
+      "No Diário de campo, o aviso amarelo no alto lista as amostras aguardando conferência ou recusadas, com o motivo e o atalho para o registro.",
       "Amostra lançada por engano e já no Biolog: peça ao laboratório para tratar lá. Aqui ela não pode ser retirada.",
     ],
-    modules: ["Diário de campo"],
+    modules: ["Diário de campo", "Campanhas e resultados"],
   },
 ];
 
