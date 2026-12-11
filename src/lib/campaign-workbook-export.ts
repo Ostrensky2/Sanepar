@@ -8,6 +8,21 @@ import type { FieldDiaryEntry } from "@/lib/field-diary";
 import type { ResultsPublication } from "@/lib/imports/results-contract";
 import type { LaboratoryRiskPoint } from "@/lib/laboratory-risk";
 import { diaryEntryMatchesSelectedCampaign, findDiaryEntryForMapPoint } from "@/lib/campaign-point-matching";
+import {
+  POINT_SHEET_COLUMNS,
+  POINT_SHEET_NAME,
+  buildPointSheetRows,
+  type PointSheetInput,
+} from "@/lib/point-collection-sheet";
+import { rainLast24hLabel, waterTurbidityLabel } from "@/lib/water-observation";
+
+/** Nome da aba que soma os registros por dia de campo (até 2.1.9 chamava "Resumo agregado"). */
+export const FIELD_DIARY_SUMMARY_SHEET_NAME = "Resumo por dia de campanha";
+export const FIELD_DIARY_ENTRIES_SHEET_NAME = "Diário de campo completo";
+export const FIELD_DIARY_GUIDE_SHEET_NAME = "Leia-me";
+
+/** Fundo das células de volume que a equipe não conferiu (âmbar claro). */
+const UNCHECKED_VOLUME_FILL = "FFFFE7A3";
 
 export function getExportDiaryEntries(
   entries: FieldDiaryEntry[],
@@ -47,7 +62,7 @@ export function addFieldDiarySummarySheet(
   workbook: Workbook,
   entries: FieldDiaryEntry[],
   campaignTitle: string,
-  sheetName = "Resumo agregado",
+  sheetName = FIELD_DIARY_SUMMARY_SHEET_NAME,
 ) {
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 1 }],
@@ -174,7 +189,7 @@ export function addFieldDiaryEntriesSheet(
   workbook: Workbook,
   entries: FieldDiaryEntry[],
 ) {
-  const sheet = workbook.addWorksheet("Diário de campo completo", {
+  const sheet = workbook.addWorksheet(FIELD_DIARY_ENTRIES_SHEET_NAME, {
     views: [{ state: "frozen", ySplit: 1 }],
   });
   sheet.columns = [
@@ -204,6 +219,9 @@ export function addFieldDiaryEntriesSheet(
     { header: "Equipe", key: "createdByName", width: 24 },
     { header: "Criado em", key: "createdAt", width: 22 },
     { header: "Atualizado em", key: "updatedAt", width: 22 },
+    // No fim, para não mudar a posição das colunas que já existiam.
+    { header: "Turbidez visual", key: "waterTurbidity", width: 16 },
+    { header: "Chuva nas últimas 24 h", key: "rainLast24h", width: 18 },
   ];
 
   for (const entry of entries) {
@@ -234,10 +252,106 @@ export function addFieldDiaryEntriesSheet(
       createdByName: entry.createdByName ?? "",
       createdAt: formatExportDateTime(entry.createdAt),
       updatedAt: formatExportDateTime(entry.updatedAt),
+      waterTurbidity: waterTurbidityLabel(entry.waterTurbidity),
+      rainLast24h: rainLast24hLabel(entry.rainLast24h),
     });
   }
 
-  styleWorksheet(sheet, "Z");
+  styleWorksheet(sheet, "AB");
+}
+
+/**
+ * Aba "Por ponto (SIA)": uma linha por ponto coletado, com o volume de cada réplica
+ * e do branco. As regras das linhas ficam em lib/point-collection-sheet; aqui é só o Excel.
+ * A célula do volume que a equipe não conferiu sai com fundo âmbar.
+ */
+export function addPointCollectionSheet(workbook: Workbook, input: PointSheetInput) {
+  const sheet = workbook.addWorksheet(POINT_SHEET_NAME, {
+    views: [{ state: "frozen", xSplit: 5, ySplit: 1 }],
+  });
+  sheet.columns = POINT_SHEET_COLUMNS.map((column) => ({ ...column }));
+
+  const rows = buildPointSheetRows(input);
+  let uncheckedVolumes = 0;
+
+  for (const row of rows) {
+    const added = sheet.addRow(row.cells);
+
+    for (const key of row.uncheckedKeys) {
+      added.getCell(key).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: UNCHECKED_VOLUME_FILL },
+      };
+      uncheckedVolumes += 1;
+    }
+  }
+
+  sheet.getRow(1).alignment = { vertical: "middle", wrapText: true };
+  sheet.getRow(1).height = 44;
+  styleWorksheet(sheet, sheet.getColumn(POINT_SHEET_COLUMNS.length).letter);
+
+  return { rows: rows.length, uncheckedVolumes };
+}
+
+/**
+ * Aba "Leia-me": diz, em linguagem simples, o que cada aba da planilha traz.
+ * `withPointSheet: false` quando a aba por ponto ficou de fora (sem leitura das amostras).
+ */
+export function addFieldDiaryGuideSheet(workbook: Workbook, options: { withPointSheet: boolean }) {
+  const sheet = workbook.addWorksheet(FIELD_DIARY_GUIDE_SHEET_NAME);
+  sheet.columns = [
+    { header: "Aba ou coluna", key: "name", width: 34 },
+    { header: "O que traz", key: "text", width: 110 },
+  ];
+
+  const lines: Array<[string, string]> = [
+    ...(options.withPointSheet
+      ? ([
+          [
+            POINT_SHEET_NAME,
+            "Uma linha por ponto coletado (um registro de campo). Traz data, hora, coordenadas, distância ao ponto planejado, o volume filtrado de cada réplica (R1 a R5) e do branco, o tempo de filtração, a condição da água e as observações.",
+          ],
+          [
+            "Volume filtrado R1 a R5 e do branco",
+            "O volume que efetivamente passou pelo filtro em cada réplica, como a equipe registrou no aplicativo. Sempre em mL. Célula com fundo âmbar = a equipe não confirmou o volume no aplicativo (ficou o valor padrão). A coluna \"Volume não conferido em\" lista essas réplicas por escrito.",
+          ],
+          [
+            "Outras amostras",
+            "O que não tem coluna própria: réplicas de água além da quinta, brancos além do primeiro e o plâncton, cada um com seu volume.",
+          ],
+          [
+            "Filtração (min)",
+            "Minutos entre o toque em \"Começou\" e em \"Terminou\" de cada réplica. Em branco quando a equipe não marcou as duas horas.",
+          ],
+          [
+            "Distância ao ponto planejado (m)",
+            "Distância entre a coordenada registrada no campo e a coordenada planejada do ponto na planilha da campanha. Em branco quando falta uma das duas, quando a coordenada do registro é a própria planejada (o GPS não respondeu), ou quando quem exportou não tem permissão para ver as coordenadas planejadas.",
+          ],
+          [
+            "Turbidez (NTU)",
+            "Só aparece quando a equipe mediu com turbidímetro (medição mais rasa do ponto). A \"Turbidez visual\" é a escala a olho: clara, pouco turva, turva ou muito turva.",
+          ],
+        ] as Array<[string, string]>)
+      : []),
+    [
+      FIELD_DIARY_SUMMARY_SHEET_NAME,
+      "Uma linha por dia de campo de cada campanha: quantos registros e pontos foram feitos no dia, quantos têm coordenada e ocorrência. É a soma do dia, não o detalhe de cada ponto. Até a versão 2.1.9 esta aba se chamava \"Resumo agregado\".",
+    ],
+    [
+      FIELD_DIARY_ENTRIES_SHEET_NAME,
+      "Uma linha por registro de campo, com todos os campos do registro (atividades, ocorrência, acompanhamento, clima, resumo da equipe).",
+    ],
+  ];
+
+  for (const [name, text] of lines) {
+    sheet.addRow({ name, text });
+  }
+
+  sheet.getColumn("text").alignment = { vertical: "top", wrapText: true };
+  sheet.getColumn("name").alignment = { vertical: "top", wrapText: true };
+  sheet.getColumn("name").font = { bold: true };
+  styleWorksheet(sheet, "B", { filter: false });
 }
 
 export function addPublishedResultsSheets(workbook: Workbook, publication: ResultsPublication) {
@@ -276,7 +390,7 @@ export function addPublishedResultsSheets(workbook: Workbook, publication: Resul
   if (keys.length) styleWorksheet(molecular, molecular.getColumn(keys.length).letter);
 }
 
-export function styleWorksheet(sheet: Worksheet, lastColumn: string) {
+export function styleWorksheet(sheet: Worksheet, lastColumn: string, options: { filter?: boolean } = {}) {
   const header = sheet.getRow(1);
   header.font = { bold: true, color: { argb: "FFFFFFFF" } };
   header.fill = {
@@ -284,7 +398,10 @@ export function styleWorksheet(sheet: Worksheet, lastColumn: string) {
     pattern: "solid",
     fgColor: { argb: "FF004262" },
   };
-  sheet.autoFilter = `A1:${lastColumn}1`;
+
+  if (options.filter !== false) {
+    sheet.autoFilter = `A1:${lastColumn}1`;
+  }
 }
 
 export function compareFieldDiaryGroups(left: FieldDiaryEntry[], right: FieldDiaryEntry[]) {

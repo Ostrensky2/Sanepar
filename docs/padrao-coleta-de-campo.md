@@ -124,6 +124,17 @@ quatro níveis (`clara`, `pouco_turva`, `turva`, `muito_turva`) e chuva nas últ
 horas (`nao`, `fraca`, `forte`, `nao_sei`). A turbidez medida com aparelho continua
 sendo o parâmetro `Turbidez` (NTU), em "Parâmetros medidos".
 
+**Planilha por ponto.** Em Campanhas › Campo › Exportar › Diário (.xlsx), a aba
+`Por ponto (SIA)` traz uma linha por ponto coletado (um registro de campo): data, hora,
+coordenadas, distância ao ponto planejado, volume filtrado de R1 a R5 e do branco em mL, minutos
+de filtração de cada réplica, turbidez visual e medida (NTU), chuva nas últimas 24
+horas e observações. A célula do volume que a equipe não conferiu sai com fundo âmbar,
+e a coluna "Volume não conferido em" lista essas réplicas. Réplicas além da quinta,
+brancos além do primeiro e o plâncton vão em "Outras amostras". A aba que soma os
+registros por dia chama `Resumo por dia de campanha` (até a 2.1.9, "Resumo agregado"),
+a aba `Diário de campo completo` continua com todos os campos de cada registro e a aba
+`Leia-me` explica as demais. As regras ficam em `src/lib/point-collection-sheet.ts`.
+
 Tudo isso é opcional no banco (migração `20261211120000`) e segue para o Biolog só
 quando preenchido (ver `docs/integracao-biolog.md`).
 
