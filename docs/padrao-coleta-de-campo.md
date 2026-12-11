@@ -4,7 +4,7 @@ Definido em 11/11/2026 e revisto depois dos primeiros dias de campo: em 12/11/20
 (versão 2: código com a hora da coleta, preservante em cada amostra e número de
 amostras livre por ponto) e em 13/11/2026 (versão 3: branco com código próprio, um
 campo só de conservante, valores que não mudam já preenchidos e o ponto mais próximo
-escolhido pelo GPS). Vale para o Yva'e (projeto Sanepar) e é o modelo para os
+sugerido pelo GPS; desde dezembro de 2026 a pessoa confirma o ponto). Vale para o Yva'e (projeto Sanepar) e é o modelo para os
 outros aplicativos de projeto: cada aplicativo registra a coleta em campo, gera o
 código da amostra e exporta uma planilha no mesmo formato. O Biolog importa essa
 planilha e segue com o rastreio no laboratório.
@@ -294,8 +294,9 @@ aplicativo grava:
 - De onde veio a coordenada: `gps` (medida pelo aparelho), `planned` (coordenada
   planejada do ponto) ou `manual` (digitada). Registros antigos e os que vieram de
   planilha ficam sem origem.
-- O ponto de coleta, quando nenhum foi escolhido: o da campanha mais próximo do
-  celular (ver "Ponto mais próximo", abaixo).
+- A sugestão do ponto de coleta: o da campanha mais próximo do celular, para a
+  pessoa confirmar (ver "Ponto mais próximo", abaixo). O aplicativo nunca escolhe
+  nem troca o ponto sozinho.
 
 Regras da captura (em código: `src/lib/collection-capture.ts`):
 
@@ -303,8 +304,10 @@ Regras da captura (em código: `src/lib/collection-capture.ts`):
   tem coordenada, ela fica. Se não tem, entra a coordenada planejada do ponto, marcada
   como `planned`, com aviso para conferir. Sem nenhuma das duas, a pessoa digita.
 - Precisão pior que 100 m pede conferência da coordenada.
-- Se o celular está a mais de 200 m da coordenada planejada do ponto (já descontada
-  a incerteza do GPS), o aplicativo avisa e oferece marcar o ponto como realocado.
+- Dentro do raio do ponto, o aplicativo só mostra a distância até a coordenada
+  planejada. Fora do raio (já descontada a incerteza do GPS), avisa, pede a
+  justificativa e oferece marcar o ponto como realocado (ver "Ponto mais próximo").
+  O aviso antigo de 200 m deixou de existir em dezembro de 2026.
 - Digitar a latitude ou a longitude muda a origem para `manual`.
 - Trocar o ponto de um registro com coordenada `planned` apaga a coordenada, porque
   ela era do ponto anterior. Coordenada do GPS ou digitada não muda.
@@ -313,21 +316,45 @@ Regras da captura (em código: `src/lib/collection-capture.ts`):
 - Quando uma planilha importada troca a coordenada de um registro, a origem é
   apagada; quando não troca, a origem, a precisão e o início da coleta são mantidos.
 - "Ler o GPS de novo" atualiza só a posição, sem mexer na hora.
+- O botão "Foto do ponto", no mesmo bloco, abre a câmera e guarda a foto em "Imagens
+  da coleta" com a legenda "Foto do ponto". Sem sinal, a foto fica no aparelho e sobe
+  com o registro, como as outras.
 
 ### Ponto mais próximo
 
-Desde a versão 2.0.9 (13/11/2026), como no IAGEN, a leitura do GPS associa o
-registro ao ponto mais próximo (em código: `src/lib/nearest-point.ts`).
+Desde a versão 2.0.9 (13/11/2026), como no IAGEN, a leitura do GPS procura o ponto
+da campanha mais próximo do celular. Desde dezembro de 2026 (rastreabilidade por
+réplica, fase C), **o GPS só sugere: quem define o ponto é a pessoa** (em código:
+`src/lib/nearest-point.ts` e `src/lib/point-confirmation.ts`).
 
 - Valem os pontos da campanha do registro que têm coordenada planejada; se a
   campanha não tem nenhum, valem os das outras campanhas.
-- Registro sem ponto escolhido: o mais próximo entra sozinho se estiver a até 1 km
-  (já descontada a incerteza do GPS). Mais longe, o aplicativo só sugere, com o
-  botão "Usar este ponto".
+- Cada ponto tem um **raio**. O padrão é 2.000 m e a coordenação pode mudar o raio
+  da campanha, ou dar raio próprio a um ponto, em Central de dados › Padrões de
+  coleta › "Raio dos pontos" (de 50 m a 50.000 m).
+- Registro sem ponto escolhido: se o mais próximo está dentro do raio dele (já
+  descontada a incerteza do GPS), o aplicativo pergunta "É este o ponto da coleta?"
+  com os botões "Confirmar este ponto" e "Escolher outro na lista". Se nenhum ponto
+  está dentro do raio, o aplicativo avisa qual é o mais próximo e a pessoa escolhe
+  na lista. Nenhum ponto entra sozinho.
 - Registro com ponto escolhido: nada é trocado sem a pessoa tocar. O aplicativo
-  sugere o mais próximo só quando o celular está a mais de 200 m do ponto escolhido
-  e outro ponto está mais perto.
-- Funciona sem sinal: a lista de pontos com coordenada fica guardada no aparelho.
+  sugere o mais próximo ("Usar este ponto" ou "Manter o ponto escolhido") só quando
+  o celular está a mais de 200 m do ponto escolhido e outro ponto está mais perto.
+  Isso vale também para registro já salvo: ler o GPS de novo nunca troca o ponto.
+- O registro guarda a coordenada real do GPS, a precisão, a **distância até a
+  coordenada planejada** (`planned_distance_m`), o **raio que valia** na hora
+  (`point_radius_m`) e **como o ponto foi definido** (`point_choice`: `sugestao_gps`
+  ou `lista`). Coordenada copiada do planejamento (`planned`) não gera distância.
+- **Fora do raio, o registro só é salvo com justificativa** (`point_distance_reason`,
+  até 500 caracteres) ou com o ponto marcado como realocado e o motivo da
+  realocação. A regra vale para o que a pessoa grava no aparelho com a versão nova;
+  registro antigo, importado de planilha ou enviado por aparelho com versão antiga
+  não é recusado nem alterado.
+- A distância, o raio, "Fora do raio", a justificativa e "Ponto definido por" saem
+  na aba "Por ponto (SIA)" da planilha do Diário de campo e, quando existem, no item
+  entregue ao Biolog (`collection.pointCheck`).
+- Funciona sem sinal: a lista de pontos com coordenada e o raio ficam guardados no
+  aparelho.
 
 A lista de pontos do formulário (`/api/field-diary/point-options`) não leva
 coordenadas. A lista com coordenadas (`/api/field-diary/planned-points`) e a

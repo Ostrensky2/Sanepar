@@ -111,12 +111,47 @@ describe("item do contrato yvae-biolog/1", () => {
     // Banco já com as colunas novas, mas vazias nesta amostra: continua igual.
     const migrated = row(1);
     migrated.sample = { ...migrated.sample, manual_code: null, quantity_confirmed: null, filtration_start_time: null, filtration_end_time: null, notes: null };
-    migrated.entry = { ...migrated.entry, water_turbidity: null, rain_last_24h: null };
+    migrated.entry = {
+      ...migrated.entry, water_turbidity: null, rain_last_24h: null,
+      planned_distance_m: null, point_radius_m: null, point_choice: null, point_distance_reason: null,
+    };
     const item = buildItem(migrated);
 
     expect(item.contentHash).toBe(before);
     for (const key of ["quantityConfirmed", "filtration", "notes"]) expect(item.payload.sample).not.toHaveProperty(key);
-    for (const key of ["turbidityVisual", "rainLast24h"]) expect(item.payload.collection).not.toHaveProperty(key);
+    for (const key of ["turbidityVisual", "rainLast24h", "pointCheck"]) expect(item.payload.collection).not.toHaveProperty(key);
+  });
+
+  it("leva a confirmação do ponto (distância, raio, modo e justificativa) só quando o registro tem a distância", () => {
+    const inside = row(2);
+    inside.entry = { ...inside.entry, planned_distance_m: 320, point_radius_m: 2000, point_choice: "sugestao_gps", point_distance_reason: null };
+    expect(buildItem(inside).payload.collection.pointCheck).toEqual({
+      plannedDistanceM: 320, radiusM: 2000, outsideRadius: false, choice: "sugestao_gps", justification: null,
+    });
+    expect(buildItem(inside).contentHash).not.toBe(buildItem(row(2)).contentHash);
+
+    const outside = row(2);
+    outside.entry = {
+      ...outside.entry, planned_distance_m: 3400, point_radius_m: 2000, point_choice: "lista",
+      point_distance_reason: "Acesso ao ponto planejado fechado",
+    };
+    expect(buildItem(outside).payload.collection.pointCheck).toEqual({
+      plannedDistanceM: 3400, radiusM: 2000, outsideRadius: true, choice: "lista", justification: "Acesso ao ponto planejado fechado",
+    });
+
+    // Ponto realocado sem justificativa própria: vale o motivo da realocação.
+    const relocated = row(2);
+    relocated.entry = {
+      ...relocated.entry, planned_distance_m: 3400, point_radius_m: 2000, point_choice: "lista",
+      execution_status: "relocated", relocation_reason: "Ponte interditada",
+    };
+    expect(buildItem(relocated).payload.collection.pointCheck).toMatchObject({ outsideRadius: true, justification: "Ponte interditada" });
+
+    // O modo de definir o ponto sozinho, sem a distância, não cria o bloco.
+    const onlyChoice = row(2);
+    onlyChoice.entry = { ...onlyChoice.entry, planned_distance_m: null, point_choice: "lista" };
+    expect(buildItem(onlyChoice).payload.collection).not.toHaveProperty("pointCheck");
+    expect(buildItem(onlyChoice).contentHash).toBe(buildItem(row(2)).contentHash);
   });
 
   it("leva o volume conferido, a filtração e a observação da réplica, e a turbidez e a chuva do ponto, quando preenchidos", () => {

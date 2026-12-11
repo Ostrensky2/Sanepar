@@ -258,6 +258,50 @@ describe("aba Por ponto (SIA): linhas", () => {
     expect(semRegistrada.cells.plannedDistanceM).toBeNull();
   });
 
+  it("usa a distância que o registro guardou, com o raio, o modo e a justificativa", () => {
+    const [stored, relocated, inside] = buildPointSheetRows({
+      entries: [
+        entry({ plannedDistanceM: 3400, pointRadiusM: 2000, pointChoice: "lista", pointDistanceReason: "Acesso ao ponto planejado fechado" }),
+        entry({
+          id: "entry-relocated",
+          plannedDistanceM: 3400,
+          pointRadiusM: 2000,
+          pointChoice: "lista",
+          executionStatus: "relocated",
+          relocationReason: "Ponte interditada",
+        }),
+        entry({ id: "entry-inside", plannedDistanceM: 320, pointRadiusM: 2000, pointChoice: "sugestao_gps", pointDistanceReason: "sobrou" }),
+      ],
+      samples: [],
+      readings: [],
+      // A coordenada planejada de hoje daria uns 111 m: vale a distância gravada na hora da coleta.
+      plannedPoints: [planned],
+    });
+
+    expect(stored.cells).toMatchObject({
+      plannedDistanceM: 3400,
+      pointRadiusM: 2000,
+      outsideRadius: "Sim",
+      pointDistanceReason: "Acesso ao ponto planejado fechado",
+      pointChoice: "Escolhido na lista pela equipe",
+    });
+    expect(relocated.cells).toMatchObject({ outsideRadius: "Sim", pointDistanceReason: "Ponte interditada" });
+    expect(inside.cells).toMatchObject({
+      plannedDistanceM: 320,
+      pointRadiusM: 2000,
+      outsideRadius: "Não",
+      pointDistanceReason: "",
+      pointChoice: "Sugestão do GPS confirmada pela equipe",
+    });
+  });
+
+  it("registro de antes da regra sai com a distância calculada e sem raio nem modo", () => {
+    const [row] = buildPointSheetRows({ entries: [entry()], samples: [], readings: [], plannedPoints: [planned] });
+
+    expect(row.cells.plannedDistanceM).toBeGreaterThan(105);
+    expect(row.cells).toMatchObject({ pointRadiusM: null, outsideRadius: "", pointDistanceReason: "", pointChoice: "" });
+  });
+
   it("coordenada que é a planejada do próprio ponto não vira distância zero", () => {
     const [row] = buildPointSheetRows({
       entries: [entry({ latitude: "-25.439000", longitude: "-49.150000", coordinateSource: "planned", gpsAccuracyM: null })],
@@ -346,6 +390,9 @@ describe("planilha do Diário de campo", () => {
     expect(cell("Volume não conferido em").value).toBe("R3, Branco");
     expect(cell("Filtração R1 (min)").value).toBe(19);
     expect(cell("Turbidez visual").value).toBe("Turva");
+    for (const header of ["Raio do ponto (m)", "Fora do raio", "Justificativa da distância", "Ponto definido por"]) {
+      expect(headers, header).toContain(header);
+    }
     expect(cell("Turbidez (NTU)").value).toBe(38.5);
     expect(cell("Chuva nas últimas 24 h").value).toBe("Chuva forte");
 

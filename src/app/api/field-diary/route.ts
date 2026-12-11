@@ -16,6 +16,16 @@ import {
 import { captureRowColumns, normalizeGpsAccuracy, parseCoordinateSource } from "@/lib/collection-capture";
 import { classifyFieldDiaryImport, diffFieldDiaryEntries } from "@/lib/imports/conflict-detection";
 import {
+  POINT_CHECK_COLUMNS,
+  POINT_CHECK_KEYS,
+  cleanPointDistanceReason,
+  normalizePointDistance,
+  normalizeStoredPointRadius,
+  parsePointChoice,
+  pointCheckColumns,
+  pointDistanceReasonError,
+} from "@/lib/point-confirmation";
+import {
   WATER_OBSERVATION_COLUMNS,
   parseRainLast24h,
   parseWaterTurbidity,
@@ -48,6 +58,10 @@ type FieldDiaryRow = {
   activities: string[];
   water_visual_conditions: string[];
   /** Só existem depois da migration 20261211120000 (turbidez visual e chuva nas últimas 24 h). */
+  planned_distance_m?: number | string | null;
+  point_radius_m?: number | string | null;
+  point_choice?: string | null;
+  point_distance_reason?: string | null;
   water_turbidity?: string | null;
   rain_last_24h?: string | null;
   has_occurrence: boolean;
@@ -161,6 +175,13 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
       typeof payload.entry === "object" &&
       ("waterTurbidity" in payload.entry || "rainLast24h" in payload.entry),
   );
+  // E para a confirmação do ponto (distância ao ponto planejado, raio, como o ponto foi
+  // definido e justificativa).
+  const clientSendsPointCheck = Boolean(
+    payload.entry &&
+      typeof payload.entry === "object" &&
+      POINT_CHECK_KEYS.some((key) => key in (payload.entry as object)),
+  );
   const normalized = normalizeFieldDiaryEntry(payload.entry);
 
   if (!normalized) {
@@ -178,6 +199,16 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
 
   if (ruleErrors.length) {
     return NextResponse.json({ error: ruleErrors.join(" ") }, { status: 400 });
+  }
+
+  // Coleta registrada fora do raio do ponto só entra com justificativa. Vale para o
+  // aparelho que já conhece a regra; registro de versão anterior não traz a distância.
+  const pointDistanceError = clientSendsPointCheck
+    ? pointDistanceReasonError({ ...normalized, executionStatus: rawExecutionStatus })
+    : null;
+
+  if (pointDistanceError) {
+    return NextResponse.json({ error: pointDistanceError }, { status: 400 });
   }
 
   // Edição manual no app promove o registro a "corrigido": passa a ter prioridade
@@ -223,6 +254,12 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
   let rowForDatabase: Record<string, unknown> = clientSendsWaterObservation
     ? rowToSave
     : withoutColumns(rowToSave, WATER_OBSERVATION_COLUMNS);
+
+  // O mesmo para a confirmação do ponto. Se esse aparelho mudou o ponto ou a coordenada,
+  // a distância gravada deixou de valer e é apagada (ver pointCheckFromOlderClient).
+  if (!clientSendsPointCheck && mode === "upsert") {
+    rowForDatabase = pointCheckFromOlderClient(rowForDatabase, entry, previousEntry);
+  }
 
   let result = await supabase
     .from("field_diary_entries")
@@ -305,6 +342,7 @@ type RowWithCapture = { [Column in (typeof CAPTURE_COLUMNS)[number]]?: unknown }
 const OPTIONAL_COLUMN_GROUPS: ReadonlyArray<{ name: string; columns: readonly string[] }> = [
   { name: "captura", columns: CAPTURE_COLUMNS },
   { name: "condição da água (turbidez visual e chuva)", columns: WATER_OBSERVATION_COLUMNS },
+  { name: "confirmação do ponto (distância, raio e justificativa)", columns: POINT_CHECK_COLUMNS },
 ];
 
 function withoutColumns(row: Record<string, unknown>, columns: readonly string[]): Record<string, unknown> {
@@ -345,6 +383,33 @@ function applyCaptureFromOlderClient(
   for (const column of CAPTURE_COLUMNS) {
     delete row[column];
   }
+}
+
+/**
+ * Gravação vinda de um aparelho que ainda não conhece a confirmação do ponto. Se o
+ * ponto e a coordenada não mudaram, o banco fica com o que já tinha (as colunas saem
+ * do comando). Se mudaram, a distância gravada era de outro ponto ou de outro lugar:
+ * é apagada, para o registro nunca mostrar uma distância que não é a dele.
+ */
+function pointCheckFromOlderClient(
+  row: Record<string, unknown>,
+  entry: FieldDiaryEntry,
+  previousEntry: FieldDiaryEntry | null,
+): Record<string, unknown> {
+  const same = (field: "latitude" | "longitude" | "sia" | "locationName" | "campaignId" | "campaignName") =>
+    String(previousEntry?.[field] ?? "").trim() === String(entry[field] ?? "").trim();
+  const unchanged =
+    Boolean(previousEntry) &&
+    same("latitude") &&
+    same("longitude") &&
+    same("sia") &&
+    same("locationName") &&
+    same("campaignId") &&
+    same("campaignName");
+
+  return unchanged
+    ? withoutColumns(row, POINT_CHECK_COLUMNS)
+    : { ...row, ...Object.fromEntries(POINT_CHECK_COLUMNS.map((column) => [column, null])) };
 }
 
 function describeDatabaseError(error: { code?: string; message?: string }) {
@@ -410,6 +475,12 @@ async function prepareInsertRow(
     // A comparação com a planilha não olha estes dois: vale o que acabou de chegar, se veio.
     waterTurbidity: entry.waterTurbidity || merged.waterTurbidity || "",
     rainLast24h: entry.rainLast24h || merged.rainLast24h || "",
+    // A distância ao ponto planejado acompanha a coordenada de que foi medida.
+    ...(keptIncomingCoordinates
+      ? { plannedDistanceM: entry.plannedDistanceM ?? null, pointRadiusM: entry.pointRadiusM ?? null }
+      : {}),
+    pointChoice: entry.pointChoice ?? merged.pointChoice ?? null,
+    pointDistanceReason: entry.pointDistanceReason || merged.pointDistanceReason || "",
     id: existing.id,
   });
 }
@@ -437,6 +508,10 @@ function fromRow(row: FieldDiaryRow): FieldDiaryEntry {
     waterVisualConditions: row.water_visual_conditions,
     waterTurbidity: parseWaterTurbidity(row.water_turbidity) ?? "",
     rainLast24h: parseRainLast24h(row.rain_last_24h) ?? "",
+    plannedDistanceM: normalizePointDistance(row.planned_distance_m),
+    pointRadiusM: normalizeStoredPointRadius(row.point_radius_m),
+    pointChoice: parsePointChoice(row.point_choice),
+    pointDistanceReason: cleanPointDistanceReason(row.point_distance_reason),
     hasOccurrence: row.has_occurrence,
     occurrenceType: row.occurrence_type,
     occurrenceDescription: row.occurrence_description,
@@ -477,6 +552,7 @@ function toRow(entry: FieldDiaryEntry) {
     activities: entry.activities,
     water_visual_conditions: entry.waterVisualConditions,
     ...waterObservationColumns(entry),
+    ...pointCheckColumns(entry),
     has_occurrence: entry.hasOccurrence,
     occurrence_type: entry.hasOccurrence ? entry.occurrenceType || null : null,
     occurrence_description: entry.hasOccurrence ? entry.occurrenceDescription || null : null,

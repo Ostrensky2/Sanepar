@@ -88,7 +88,6 @@ describe("captura automática — posição", () => {
       gpsAccuracyM: 8.4,
     });
     expect(result.notices).toEqual(["Posição gravada pelo GPS do celular (precisão de 8 m)."]);
-    expect(result.farFromPlanned).toBeNull();
     expect(result.needsCoordinateCheck).toBe(false);
   });
 
@@ -99,20 +98,20 @@ describe("captura automática — posição", () => {
     expect(result.patch.latitude).toBe("-25.428450");
   });
 
-  it("avisa quando o celular está longe do ponto planejado", () => {
+  it("longe do ponto planejado, grava a posição do GPS sem aviso próprio: quem avisa é a regra do raio", () => {
     const result = buildPositionCapture({ gps: gpsFarAway, planned, hadCoordinates: false });
 
     expect(result.patch.coordinateSource).toBe("gps");
-    expect(result.farFromPlanned?.distanceM).toBeGreaterThan(1100);
-    expect(result.farFromPlanned?.distanceM).toBeLessThan(1125);
+    expect(result.notices).toHaveLength(1);
+    expect(result.notices[0]).toContain("Posição gravada pelo GPS do celular");
+    expect(result).not.toHaveProperty("farFromPlanned");
   });
 
-  it("não avisa de realocação quando a distância cabe na incerteza do GPS", () => {
+  it("GPS impreciso pede conferência da coordenada", () => {
     // 333 m do ponto, mas com 150 m de incerteza: no melhor caso está a 183 m.
     const reading = { latitude: -25.4314, longitude: -49.2733, accuracyM: 150 };
     const result = buildPositionCapture({ gps: reading, planned, hadCoordinates: false });
 
-    expect(result.farFromPlanned).toBeNull();
     // A precisão ruim, por si, pede conferência.
     expect(result.needsCoordinateCheck).toBe(true);
     expect(result.notices[0]).toContain("precisão baixa (150 m)");

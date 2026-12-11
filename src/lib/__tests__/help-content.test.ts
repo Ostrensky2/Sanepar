@@ -64,6 +64,64 @@ describe("regra do volume por réplica", () => {
   });
 });
 
+describe("regra do GPS com confirmação", () => {
+  it("diz que o GPS só sugere, que o raio é de 2 km e que fora dele é preciso justificar", () => {
+    const rule = teamRules.find((item) => item.title.includes("O GPS só sugere o ponto"));
+    const text = textOf(rule);
+
+    expect(rule).toBeDefined();
+    for (const expected of [
+      "Confirmar este ponto",
+      "Escolher outro na lista",
+      "Usar este ponto",
+      "Manter o ponto escolhido",
+      "2 km",
+      "nunca põe nem troca o ponto sozinho",
+      "Justificativa da distância",
+      "Realocado",
+      "Por ponto (SIA)",
+    ]) {
+      expect(text).toContain(expected);
+    }
+    expect(rule?.modules).toContain("Diário de campo");
+  });
+
+  it("os textos da regra são os mesmos da tela e o raio é o do código", () => {
+    const panel = read("src/components/field-diary/collection-start.tsx");
+    const distance = read("src/components/field-diary/point-distance-panel.tsx");
+    const form = read("src/components/field-diary/form.tsx");
+    const radius = read("src/components/campaign-point-radius-panel.tsx");
+
+    for (const expected of ["Confirmar este ponto", "Escolher outro na lista", "Usar este ponto", "Manter o ponto escolhido"]) {
+      expect(panel).toContain(expected);
+    }
+    expect(distance).toContain("Justificativa da distância");
+    expect(form).toContain("Nenhum ponto da campanha a menos de");
+    expect(radius).toContain("Raio dos pontos");
+    expect(radius).toContain("Dar raio próprio a um ponto");
+    expect(read("src/lib/point-confirmation.ts")).toContain("POINT_RADIUS_DEFAULT_M = 2000");
+    // A Ajuda não promete mais a escolha automática de antes.
+    expect(textOf([helpModules, teamRules])).not.toContain("escolhe sozinho");
+    expect(textOf([helpModules, teamRules])).not.toContain("entra sozinho se estiver a até 1 km");
+  });
+});
+
+describe("um só aviso de distância no registro de campo", () => {
+  it("o aviso antigo de 200 m saiu: dentro do raio não há aviso, fora do raio fala o painel do raio", () => {
+    const start = read("src/components/field-diary/collection-start.tsx");
+    const panel = read("src/components/field-diary/point-distance-panel.tsx");
+
+    // O bloco "Início da coleta" não fala mais de distância nem de realocação.
+    expect(start).not.toContain("realocado");
+    expect(start).not.toContain("coordenada planejada deste");
+    // Fora do raio, o painel pede a justificativa e oferece marcar como realocado.
+    expect(panel).toContain("Justificativa da distância");
+    expect(panel).toContain("Marcar como realocado");
+    expect(textOf(diary)).not.toContain("a mais de 200 m do ponto planejado");
+    expect(textOf(diary)).toContain("dentro do raio do ponto, só mostra a distância");
+  });
+});
+
 describe("planilha do Diário de campo por ponto", () => {
   it("a Ajuda explica as abas com os mesmos nomes que a planilha usa", () => {
     const campaigns = helpModules.find((module) => textOf(module).includes("Planilha para o Biolog (.xlsx)"))!;
@@ -145,5 +203,21 @@ describe("Diário de campo na Ajuda", () => {
     expect(dataHub).toContain("Padrões de coleta");
     expect(dataHub).toContain("conservante");
     expect(dataHub).toContain("branco");
+  });
+});
+
+describe("atalho “Foto do ponto” no início da coleta", () => {
+  it("a Ajuda usa o nome do botão e a legenda que o app põe na foto", async () => {
+    const { POINT_PHOTO_CAPTION } = await import("@/lib/field-photo-upload");
+    const panel = read("src/components/field-diary/collection-start.tsx");
+    const help = textOf(diary);
+
+    expect(POINT_PHOTO_CAPTION).toBe("Foto do ponto");
+    expect(panel).toContain('"Foto do ponto"');
+    // No celular, o botão abre a câmera de trás direto.
+    expect(panel).toContain('capture="environment"');
+    expect(help).toContain("Toque em “Foto do ponto”");
+    expect(help).toContain("legenda “Foto do ponto”");
+    expect(diary.controls.some((control) => control.label === "Foto do ponto")).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ import { CollectionStartPanel, type CaptureFeedback } from "@/components/field-d
 import { ParametersPanel, readingValueInputId } from "@/components/field-diary/parameters-panel";
 import { SamplesPanel } from "@/components/field-diary/samples-panel";
 import { WaterObservationPanel } from "@/components/field-diary/water-observation-panel";
+import { PointDistancePanel } from "@/components/field-diary/point-distance-panel";
 import { useCollectionDefaults } from "@/components/field-diary/use-collection-defaults";
 import { useEntryReadings } from "@/components/field-diary/use-entry-readings";
 import { useEntrySamples } from "@/components/field-diary/use-entry-samples";
@@ -28,7 +29,6 @@ import {
   buildPositionCapture,
   buildTimeCapture,
   collectionRestartWarning,
-  RELOCATION_WARNING_DISTANCE_M,
   describeCoordinateSource,
   formatCollectionStart,
   formatDistance,
@@ -38,7 +38,7 @@ import {
 import { readDeviceGps } from "@/lib/device-gps";
 import type { CollectedChange, FieldRecordSaveOutcome } from "@/lib/field-collection-client";
 import type { FieldOutboxRecord } from "@/lib/field-outbox";
-import { isDevicePhotoUrl, keepPhotoOnDevice, uploadFieldPhoto } from "@/lib/field-photo-upload";
+import { isDevicePhotoUrl, keepPhotoOnDevice, POINT_PHOTO_CAPTION, uploadFieldPhoto } from "@/lib/field-photo-upload";
 import {
   decideNearestPoint,
   nearestPointLabel,
@@ -64,6 +64,7 @@ import {
   type FieldDiaryPhoto,
 } from "@/lib/field-diary";
 import { validateCoordinatePair } from "@/lib/coordinates";
+import { measurePointDistance, radiusForPoint, type PointChoice } from "@/lib/point-confirmation";
 import {
   RELOCATION_REASON_MAX_LENGTH,
   pointExecutionStatusLabels,
@@ -217,6 +218,23 @@ export function FieldDiaryForm({
   // formulário não traz coordenadas.
   const loadPlannedPoints = usePlannedPoints();
 
+  // Conta as revisões da distância ao ponto planejado (ver refreshPointCheck): zero =
+  // a pessoa ainda não mexeu no ponto nem na coordenada nesta abertura do formulário.
+  const pointCheckRunRef = useRef(0);
+
+  // Os padrões da campanha (e o raio dos pontos) chegam depois de o formulário abrir e
+  // mudam com a campanha. Se a pessoa já mexeu no ponto ou na coordenada, o raio é revisto.
+  const radiusSettingsKey = JSON.stringify([
+    collectionDefaults.defaults.pointRadiusM,
+    collectionDefaults.defaults.pointRadiusExceptions,
+  ]);
+  useEffect(() => {
+    if (pointCheckRunRef.current > 0) {
+      void refreshPointCheck();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quando o raio da campanha muda
+  }, [radiusSettingsKey]);
+
   // Coordenada planejada do ponto: consultada uma vez por ponto e campanha, primeiro
   // na lista guardada e, sem ela, na nuvem.
   const plannedCacheRef = useRef(new Map<string, Promise<PlannedCoordinate | null>>());
@@ -246,22 +264,21 @@ export function FieldDiaryForm({
   // Ponto ou campanha trocados num registro cuja coordenada é a planejada: ela era
   // do ponto anterior e sai. A do GPS e a digitada ficam, porque dizem onde a
   // pessoa estava.
-  function changePoint(next: Partial<FieldDiaryPayload>) {
+  function changePoint(next: Partial<FieldDiaryPayload>, choice?: PointChoice) {
     const cleared = plannedPatchForPointChange(latestEntryRef.current.coordinateSource, null);
 
-    update({ ...next, ...(cleared ?? {}) });
+    update({ ...next, ...(cleared ?? {}), ...(choice ? { pointChoice: choice } : {}) });
+    // A distância ao ponto planejado era do ponto (ou da campanha) anterior.
+    void refreshPointCheck();
 
-    // O aviso de distância e a sugestão de ponto eram do ponto anterior.
-    setCaptureFeedback((current) =>
-      current ? { ...current, farFromPlanned: null, nearestSuggestion: null } : current,
-    );
+    // A sugestão de ponto era do ponto anterior.
+    setCaptureFeedback((current) => (current ? { ...current, nearestSuggestion: null } : current));
 
     if (cleared) {
       setCaptureFeedback({
         notices: [
           "A coordenada planejada era do ponto anterior e foi apagada. Toque em “Ler o GPS de novo”.",
         ],
-        farFromPlanned: null,
         needsCoordinateCheck: true,
       });
     }
@@ -277,11 +294,44 @@ export function FieldDiaryForm({
       return;
     }
 
-    changePoint({
-      locationName: point.locationName,
-      sia: point.sia,
-      municipality: point.municipality,
+    changePoint(
+      {
+        locationName: point.locationName,
+        sia: point.sia,
+        municipality: point.municipality,
+      },
+      "lista",
+    );
+  }
+
+  // Distância entre a coordenada do registro e a planejada do ponto, e o raio que vale
+  // para ele. Só é recalculada quando a pessoa mexe no ponto ou na coordenada: abrir um
+  // registro já gravado não muda o que ele guarda.
+  async function refreshPointCheck() {
+    const run = ++pointCheckRunRef.current;
+    const target = latestEntryRef.current;
+    const planned = target.sia || target.locationName ? await plannedFor(target) : null;
+
+    // Outra mudança chegou enquanto a coordenada planejada era consultada: vale a dela.
+    if (!isMountedRef.current || run !== pointCheckRunRef.current) {
+      return;
+    }
+
+    const current = latestEntryRef.current;
+    const next = measurePointDistance({
+      latitude: current.latitude,
+      longitude: current.longitude,
+      coordinateSource: current.coordinateSource,
+      planned,
+      radiusM: radiusForPoint(collectionDefaults.defaultsRef.current, current.sia),
     });
+
+    if (
+      next.plannedDistanceM !== (current.plannedDistanceM ?? null) ||
+      next.pointRadiusM !== (current.pointRadiusM ?? null)
+    ) {
+      update(next);
+    }
   }
 
   async function capturePosition() {
@@ -296,26 +346,33 @@ export function FieldDiaryForm({
       return null;
     }
 
-    // Como no IAGEN: com a posição do celular, o ponto mais próximo entra sozinho
-    // (se nenhum foi escolhido) ou é sugerido (se o escolhido está longe).
+    // Com a posição do celular, o app sugere o ponto mais próximo dentro do raio. Quem
+    // define o ponto é a pessoa: confirma a sugestão ou escolhe outro na lista.
     const pointNotices: string[] = [];
     let nearestSuggestion: CaptureFeedback["nearestSuggestion"] = null;
 
     if (reading.gps) {
-      const decision = decideNearestPoint({ points: plannedPoints, gps: reading.gps, entry: latestEntryRef.current });
+      const radiusSettings = collectionDefaults.defaultsRef.current;
+      const decision = decideNearestPoint({
+        points: plannedPoints,
+        gps: reading.gps,
+        entry: latestEntryRef.current,
+        radiusFor: (point) => radiusForPoint(radiusSettings, point.sia),
+      });
 
-      if (decision.kind === "select") {
-        applyPlannedPoint(decision.nearest.point);
-        pointNotices.push(
-          `Ponto escolhido pelo GPS: ${nearestPointLabel(decision.nearest.point)}, a ` +
-            `${formatDistance(decision.nearest.distanceM)} do celular. Se não for este, escolha outro na lista.`,
-        );
-      } else if (decision.kind === "suggest") {
+      if (decision.kind === "confirm" || decision.kind === "suggest") {
         nearestSuggestion = {
           point: decision.nearest.point,
           label: nearestPointLabel(decision.nearest.point),
           distanceM: decision.nearest.distanceM,
+          mode: decision.kind === "confirm" ? "confirm" : "switch",
         };
+      } else if (decision.kind === "outside") {
+        pointNotices.push(
+          `Nenhum ponto da campanha a menos de ${formatDistance(decision.radiusM)} do celular. O mais próximo é ` +
+            `${nearestPointLabel(decision.nearest.point)}, a ${formatDistance(decision.nearest.distanceM)}. ` +
+            "Escolha o ponto na lista.",
+        );
       }
     }
 
@@ -335,17 +392,36 @@ export function FieldDiaryForm({
     });
 
     update(position.patch);
+    void refreshPointCheck();
     setIsLocating(false);
     return { ...position, notices: [...pointNotices, ...position.notices], nearestSuggestion };
   }
 
-  /** Põe no registro um ponto da lista com coordenada (o mais próximo do celular). */
+  /** Põe no registro o ponto que o GPS sugeriu, depois de a pessoa confirmar. */
   function applyPlannedPoint(point: CampaignPlannedPoint) {
-    update({ sia: point.sia, locationName: point.locationName, municipality: point.municipality });
-    void plannedFor(latestEntryRef.current);
+    update({
+      sia: point.sia,
+      locationName: point.locationName,
+      municipality: point.municipality,
+      pointChoice: "sugestao_gps",
+    });
+    void refreshPointCheck();
   }
 
-  /** Botão "Usar este ponto" da sugestão. */
+  /** A pessoa não quis a sugestão: o aviso sai e a lista de pontos recebe o cursor. */
+  function dismissNearestSuggestion(options: { focusList: boolean }) {
+    setCaptureFeedback((current) => (current ? { ...current, nearestSuggestion: null } : current));
+
+    if (options.focusList) {
+      requestAnimationFrame(() => {
+        const list = document.getElementById("field-diary-sia-select");
+        list?.scrollIntoView({ block: "center", behavior: "smooth" });
+        list?.focus();
+      });
+    }
+  }
+
+  /** Botões "Confirmar este ponto" e "Usar este ponto" da sugestão. */
   function acceptNearestSuggestion() {
     const suggestion = captureFeedback?.nearestSuggestion;
 
@@ -355,12 +431,11 @@ export function FieldDiaryForm({
 
     applyPlannedPoint(suggestion.point);
 
-    const accuracyM = Number(latestEntryRef.current.gpsAccuracyM) || 0;
-    const isFar = suggestion.distanceM - accuracyM > RELOCATION_WARNING_DISTANCE_M;
-
     setCaptureFeedback({
-      notices: [`Ponto trocado para ${suggestion.label}, a ${formatDistance(suggestion.distanceM)} do celular.`],
-      farFromPlanned: isFar ? { distanceM: suggestion.distanceM } : null,
+      notices: [
+        `${suggestion.mode === "confirm" ? "Ponto confirmado:" : "Ponto trocado para"} ${suggestion.label}, a ` +
+          `${formatDistance(suggestion.distanceM)} do celular.`,
+      ],
       needsCoordinateCheck: captureFeedback?.needsCoordinateCheck ?? false,
       nearestSuggestion: null,
     });
@@ -399,7 +474,6 @@ export function FieldDiaryForm({
 
     setCaptureFeedback({
       notices: [...startNotices, "Lendo o GPS do celular…"],
-      farFromPlanned: null,
       needsCoordinateCheck: false,
     });
 
@@ -415,7 +489,7 @@ export function FieldDiaryForm({
       return;
     }
 
-    setCaptureFeedback({ notices: ["Lendo o GPS do celular…"], farFromPlanned: null, needsCoordinateCheck: false });
+    setCaptureFeedback({ notices: ["Lendo o GPS do celular…"], needsCoordinateCheck: false });
 
     const position = await capturePosition();
 
@@ -435,11 +509,14 @@ export function FieldDiaryForm({
 
     if (options.length === 1) {
       const [point] = options;
-      changePoint({
-        municipality,
-        locationName: point.locationName,
-        sia: point.sia,
-      });
+      changePoint(
+        {
+          municipality,
+          locationName: point.locationName,
+          sia: point.sia,
+        },
+        "lista",
+      );
       return;
     }
 
@@ -467,6 +544,24 @@ export function FieldDiaryForm({
     });
   }
 
+  /**
+   * Atalho "Foto do ponto" do início da coleta: a foto entra em "Imagens da coleta" já
+   * com a legenda e segue o mesmo caminho das outras (sem sinal, fica no aparelho).
+   */
+  function addPointPhoto(file: File) {
+    const id = crypto.randomUUID();
+
+    update({
+      photos: [...(latestEntryRef.current.photos ?? []), { id, url: "", caption: POINT_PHOTO_CAPTION }],
+    });
+    // Foto que não pôde ser guardada não deixa uma linha vazia no registro.
+    void uploadPhoto(id, file).then((saved) => {
+      if (!saved) {
+        removePhoto(id);
+      }
+    });
+  }
+
   function updatePhoto(photoId: string, patch: Partial<FieldDiaryPhoto>) {
     update({
       photos: (latestEntryRef.current.photos ?? []).map((photo) =>
@@ -481,9 +576,10 @@ export function FieldDiaryForm({
     });
   }
 
-  async function uploadPhoto(photoId: string, file: File | null) {
+  /** Devolve true quando a foto ficou guardada (na nuvem ou, sem sinal, no aparelho). */
+  async function uploadPhoto(photoId: string, file: File | null): Promise<boolean> {
     if (!file) {
-      return;
+      return false;
     }
 
     setUploadMessage("");
@@ -507,12 +603,12 @@ export function FieldDiaryForm({
           ...sizes,
           uploadedAt: new Date().toISOString(),
         });
-        return;
+        return true;
       }
 
       if (!result.offline) {
         setUploadMessage(result.error);
-        return;
+        return false;
       }
 
       // Sem sinal: a foto fica no aparelho e sobe junto com o registro.
@@ -520,11 +616,14 @@ export function FieldDiaryForm({
         const url = await keepPhotoOnDevice(photoId, resized.file, resized.file.name, context);
         updatePhoto(photoId, { url, ...sizes, uploadedAt: null });
         setUploadMessage("Sem sinal: a foto ficou guardada neste aparelho e sobe junto com o registro.");
+        return true;
       } catch {
         setUploadMessage("Sem sinal, e este aparelho não conseguiu guardar a foto. Tente de novo quando houver sinal.");
+        return false;
       }
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : "Não foi possível enviar a foto.");
+      return false;
     } finally {
       setUploadingPhotoIds((current) => current.filter((id) => id !== photoId));
     }
@@ -576,7 +675,7 @@ export function FieldDiaryForm({
           }
         }}
       >
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Campanha" required>
             {campaignScope ? (
               <input
@@ -630,6 +729,7 @@ export function FieldDiaryForm({
           </Field>
           <Field label="SIA (código SIA)">
             <select
+              id="field-diary-sia-select"
               value={siaSelectValue}
               onChange={(event) => selectPoint(event.target.value)}
               className={inputClassName}
@@ -672,10 +772,24 @@ export function FieldDiaryForm({
               startedLabel={formatCollectionStart(entry.collectionStartedAt)}
               getOverwriteWarning={() => collectionRestartWarning(latestEntryRef.current, new Date())}
               feedback={captureFeedback}
-              canMarkRelocated={executionStatus !== "relocated"}
+              pointPhoto={{
+                count: (entry.photos ?? []).filter((photo) => photo.url).length,
+                isUploading: uploadingPhotoIds.length > 0,
+                message: uploadMessage,
+              }}
+              onPointPhoto={addPointPhoto}
               onStart={() => void startCollection()}
               onReadPosition={() => void readPositionAgain()}
               onUseNearest={acceptNearestSuggestion}
+              onChooseAnother={() => dismissNearestSuggestion({ focusList: true })}
+              onKeepPoint={() => dismissNearestSuggestion({ focusList: false })}
+            />
+          </div>
+          <div className="md:col-span-2 empty:hidden">
+            <PointDistancePanel
+              entry={entry}
+              executionStatus={executionStatus}
+              onChangeReason={(pointDistanceReason) => update({ pointDistanceReason })}
               onMarkRelocated={markRelocated}
             />
           </div>
@@ -818,9 +932,10 @@ export function FieldDiaryForm({
           <Field label="Latitude">
             <input
               value={entry.latitude ?? ""}
-              onChange={(event) =>
-                update({ latitude: event.target.value, coordinateSource: "manual", gpsAccuracyM: null })
-              }
+              onChange={(event) => {
+                update({ latitude: event.target.value, coordinateSource: "manual", gpsAccuracyM: null });
+                void refreshPointCheck();
+              }}
               className={inputClassName}
               placeholder="Ex: -25.428400"
               inputMode="decimal"
@@ -832,9 +947,10 @@ export function FieldDiaryForm({
           <Field label="Longitude">
             <input
               value={entry.longitude ?? ""}
-              onChange={(event) =>
-                update({ longitude: event.target.value, coordinateSource: "manual", gpsAccuracyM: null })
-              }
+              onChange={(event) => {
+                update({ longitude: event.target.value, coordinateSource: "manual", gpsAccuracyM: null });
+                void refreshPointCheck();
+              }}
               className={inputClassName}
               placeholder="Ex: -49.273300"
               inputMode="decimal"
@@ -925,7 +1041,7 @@ export function FieldDiaryForm({
           onChange={(waterVisualConditions) => update({ waterVisualConditions })}
         />
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Condições climáticas">
             <select
               value={entry.weatherConditions ?? ""}
@@ -956,7 +1072,7 @@ export function FieldDiaryForm({
           </Field>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Field label="Houve ocorrência relevante?">
             <select
               value={entry.hasOccurrence ? "sim" : "nao"}
@@ -992,7 +1108,7 @@ export function FieldDiaryForm({
         </div>
 
         {entry.hasOccurrence ? (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Field label="Tipo de ocorrência">
               <select
                 value={entry.occurrenceType ?? ""}

@@ -2,6 +2,7 @@
 
 import { RotateCcw } from "lucide-react";
 import { CampaignFieldParametersPanel } from "@/components/campaign-field-parameters-panel";
+import { CampaignPointRadiusPanel } from "@/components/campaign-point-radius-panel";
 import {
   COLLECTION_TEXT_MAX_LENGTH,
   MAX_DEFAULT_REPLICAS,
@@ -299,6 +300,12 @@ export function CampaignCollectionDefaultsPanel({
           </p>
         </div>
       </div>
+
+      <CampaignPointRadiusPanel
+        radiusM={defaults.pointRadiusM}
+        exceptions={defaults.pointRadiusExceptions}
+        onChange={(radius) => onChange({ ...defaults, ...radius })}
+      />
 
       <CampaignFieldParametersPanel
         selectedIds={defaults.fieldParameterIds}
