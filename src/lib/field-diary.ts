@@ -412,7 +412,7 @@ export async function saveFieldDiaryEntry(payload: FieldDiaryPayload) {
 
 /** Só os campos do registro vão para a nuvem; qualquer outro valor que tenha
  * entrado no formulário por engano (como um evento de clique) fica de fora. */
-const FIELD_DIARY_ENTRY_FIELDS = [
+export const FIELD_DIARY_ENTRY_FIELDS = [
   "id", "campaignId", "campaignName", "campaignDay", "entryDate", "fieldTeamName", "fieldTeamMembers",
   "collectionTime", "locationName", "sia", "samplesReplicasEdna", "zooplanktonId", "latitude", "longitude",
   "coordinateSource", "gpsAccuracyM", "collectionStartedAt", "executionStatus", "relocationReason", "municipality", "activities", "waterVisualConditions",
@@ -421,6 +421,65 @@ const FIELD_DIARY_ENTRY_FIELDS = [
   "pointAccessibility", "dailySummary", "status", "createdBy", "createdByName", "createdAt", "updatedAt", "photos",
   "governanceStatus", "collectionOrder", "missingInImport",
 ] as const satisfies ReadonlyArray<keyof FieldDiaryEntry>;
+
+/**
+ * Campos do registro que o formulário não mostra nem edita: quem cuida deles é a
+ * nuvem (datas, governança) ou a importação da planilha (ordem, ausência).
+ */
+export const FIELD_DIARY_FIELDS_OUTSIDE_FORM = [
+  "createdAt", "updatedAt", "governanceStatus", "collectionOrder", "missingInImport",
+] as const satisfies ReadonlyArray<keyof FieldDiaryEntry>;
+
+/**
+ * Registro gravado → formulário de edição. Leva todos os campos que o formulário
+ * mostra ou edita. Campo que ficar de fora some da tela ao reabrir o registro e pode
+ * ser apagado na gravação seguinte; por isso a lista é uma só, conferida por teste
+ * contra FIELD_DIARY_ENTRY_FIELDS.
+ */
+export function fieldDiaryEntryToPayload(
+  entry: FieldDiaryEntry,
+  fallbackCampaignId: string,
+  fallbackCampaignName: string,
+): FieldDiaryPayload {
+  return {
+    id: entry.id,
+    campaignId: entry.campaignId || fallbackCampaignId,
+    campaignName: entry.campaignName || fallbackCampaignName,
+    campaignDay: entry.campaignDay,
+    entryDate: entry.entryDate,
+    collectionTime: entry.collectionTime,
+    fieldTeamName: entry.fieldTeamName,
+    fieldTeamMembers: entry.fieldTeamMembers ?? [],
+    locationName: entry.locationName,
+    sia: entry.sia,
+    samplesReplicasEdna: entry.samplesReplicasEdna,
+    zooplanktonId: entry.zooplanktonId,
+    latitude: entry.latitude,
+    longitude: entry.longitude,
+    coordinateSource: entry.coordinateSource ?? null,
+    gpsAccuracyM: entry.gpsAccuracyM ?? null,
+    collectionStartedAt: entry.collectionStartedAt ?? null,
+    executionStatus: entry.executionStatus,
+    relocationReason: entry.relocationReason ?? "",
+    municipality: entry.municipality,
+    activities: entry.activities,
+    waterVisualConditions: entry.waterVisualConditions,
+    waterTurbidity: entry.waterTurbidity ?? "",
+    rainLast24h: entry.rainLast24h ?? "",
+    hasOccurrence: entry.hasOccurrence,
+    occurrenceType: entry.occurrenceType,
+    occurrenceDescription: entry.occurrenceDescription,
+    requiresFollowUp: entry.requiresFollowUp,
+    followUpNotes: entry.followUpNotes,
+    weatherConditions: entry.weatherConditions,
+    pointAccessibility: entry.pointAccessibility,
+    dailySummary: entry.dailySummary,
+    status: entry.status,
+    createdBy: entry.createdBy,
+    createdByName: entry.createdByName,
+    photos: entry.photos ?? [],
+  };
+}
 
 export function pickFieldDiaryEntryFields(entry: FieldDiaryEntry) {
   const picked: Partial<Record<keyof FieldDiaryEntry, unknown>> = {};

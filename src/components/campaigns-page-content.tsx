@@ -40,6 +40,7 @@ import {
 } from "@/components/campaign-hydro-map";
 import {
   FIELD_DIARY_UPDATED_EVENT,
+  fieldDiaryEntryToPayload,
   readFieldDiaryEntries,
   readFieldDiaryEntriesFromStorage,
   effectiveExecutionStatus,
@@ -1142,49 +1143,6 @@ function pointPhotos(point?: CampaignHydroMapPoint | null) {
   return point?.photos?.filter((photo) => photo.url) ?? [];
 }
 
-
-function fieldDiaryEntryToPayload(
-  entry: FieldDiaryEntry,
-  fallbackCampaignId: string,
-  fallbackCampaignName: string,
-): FieldDiaryPayload {
-  return {
-    id: entry.id,
-    campaignId: entry.campaignId || fallbackCampaignId,
-    campaignName: entry.campaignName || fallbackCampaignName,
-    campaignDay: entry.campaignDay,
-    entryDate: entry.entryDate,
-    fieldTeamName: entry.fieldTeamName,
-    fieldTeamMembers: entry.fieldTeamMembers ?? [],
-    collectionTime: entry.collectionTime,
-    locationName: entry.locationName,
-    sia: entry.sia,
-    samplesReplicasEdna: entry.samplesReplicasEdna,
-    zooplanktonId: entry.zooplanktonId,
-    latitude: entry.latitude,
-    longitude: entry.longitude,
-    coordinateSource: entry.coordinateSource ?? null,
-    gpsAccuracyM: entry.gpsAccuracyM ?? null,
-    collectionStartedAt: entry.collectionStartedAt ?? null,
-    executionStatus: entry.executionStatus,
-    relocationReason: entry.relocationReason ?? "",
-    municipality: entry.municipality,
-    activities: entry.activities,
-    waterVisualConditions: entry.waterVisualConditions,
-    hasOccurrence: entry.hasOccurrence,
-    occurrenceType: entry.occurrenceType,
-    occurrenceDescription: entry.occurrenceDescription,
-    requiresFollowUp: entry.requiresFollowUp,
-    followUpNotes: entry.followUpNotes,
-    weatherConditions: entry.weatherConditions,
-    pointAccessibility: entry.pointAccessibility,
-    dailySummary: entry.dailySummary,
-    status: entry.status,
-    createdBy: entry.createdBy,
-    createdByName: entry.createdByName,
-    photos: entry.photos ?? [],
-  };
-}
 
 function findKnownPointForDiaryEntry(
   entry: FieldDiaryEntry,
