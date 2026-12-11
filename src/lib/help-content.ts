@@ -283,7 +283,8 @@ export const helpModules: HelpModule[] = [
           "Abaixo do início da coleta o app mostra a distância até o ponto planejado. Fora do raio do ponto, escreva a “Justificativa da distância” ou troque o ponto.",
           "Confira a Situação do ponto (Realizado, Não realizado, Realocado ou Bloqueado). Ponto realocado pede o motivo.",
           "A Equipe do último registro feito no celular já vem preenchida; confira.",
-          "Confira as amostras e os parâmetros (veja as rotinas abaixo), acrescente as fotos e as ocorrências.",
+          "Toque em “Foto do ponto”, logo abaixo de “Iniciar coleta”, para fotografar o local: a foto entra em “Imagens da coleta” com a legenda “Foto do ponto”. Sem sinal, ela fica no celular e sobe com o registro.",
+          "Confira as amostras e os parâmetros (veja as rotinas abaixo), acrescente outras fotos e as ocorrências.",
           "Toque em Salvar registro. Com sinal, vai para a nuvem; sem sinal, fica guardado no celular e sobe sozinho depois.",
         ],
       },
@@ -336,6 +337,7 @@ export const helpModules: HelpModule[] = [
     controls: [
       { label: "Iniciar coleta", detail: "Grava hora, data e GPS de uma vez, sugere o ponto mais próximo e propõe as amostras e os parâmetros da campanha." },
       { label: "Ler o GPS de novo", detail: "Atualiza só a posição, sem mexer na hora, e confere de novo o ponto mais próximo." },
+      { label: "Foto do ponto", detail: "Abre a câmera do celular e guarda a foto no registro, em “Imagens da coleta”, já com a legenda “Foto do ponto”. A legenda pode ser trocada lá." },
       { label: "Confirmar este ponto", detail: "Põe no registro o ponto que o GPS sugeriu. “Escolher outro na lista” leva à lista de SIA." },
       { label: "Usar este ponto", detail: "Troca o ponto do registro pelo ponto da campanha mais próximo do celular. “Manter o ponto escolhido” deixa como está." },
       { label: "Justificativa da distância", detail: "Aparece quando a coleta está fora do raio do ponto (2 km, salvo ponto com raio próprio). Sem ela o registro não é salvo." },

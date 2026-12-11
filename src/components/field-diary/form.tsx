@@ -39,7 +39,7 @@ import {
 import { readDeviceGps } from "@/lib/device-gps";
 import type { CollectedChange, FieldRecordSaveOutcome } from "@/lib/field-collection-client";
 import type { FieldOutboxRecord } from "@/lib/field-outbox";
-import { isDevicePhotoUrl, keepPhotoOnDevice, uploadFieldPhoto } from "@/lib/field-photo-upload";
+import { isDevicePhotoUrl, keepPhotoOnDevice, POINT_PHOTO_CAPTION, uploadFieldPhoto } from "@/lib/field-photo-upload";
 import {
   decideNearestPoint,
   nearestPointLabel,
@@ -553,6 +553,24 @@ export function FieldDiaryForm({
     });
   }
 
+  /**
+   * Atalho "Foto do ponto" do início da coleta: a foto entra em "Imagens da coleta" já
+   * com a legenda e segue o mesmo caminho das outras (sem sinal, fica no aparelho).
+   */
+  function addPointPhoto(file: File) {
+    const id = crypto.randomUUID();
+
+    update({
+      photos: [...(latestEntryRef.current.photos ?? []), { id, url: "", caption: POINT_PHOTO_CAPTION }],
+    });
+    // Foto que não pôde ser guardada não deixa uma linha vazia no registro.
+    void uploadPhoto(id, file).then((saved) => {
+      if (!saved) {
+        removePhoto(id);
+      }
+    });
+  }
+
   function updatePhoto(photoId: string, patch: Partial<FieldDiaryPhoto>) {
     update({
       photos: (latestEntryRef.current.photos ?? []).map((photo) =>
@@ -567,9 +585,10 @@ export function FieldDiaryForm({
     });
   }
 
-  async function uploadPhoto(photoId: string, file: File | null) {
+  /** Devolve true quando a foto ficou guardada (na nuvem ou, sem sinal, no aparelho). */
+  async function uploadPhoto(photoId: string, file: File | null): Promise<boolean> {
     if (!file) {
-      return;
+      return false;
     }
 
     setUploadMessage("");
@@ -593,12 +612,12 @@ export function FieldDiaryForm({
           ...sizes,
           uploadedAt: new Date().toISOString(),
         });
-        return;
+        return true;
       }
 
       if (!result.offline) {
         setUploadMessage(result.error);
-        return;
+        return false;
       }
 
       // Sem sinal: a foto fica no aparelho e sobe junto com o registro.
@@ -606,11 +625,14 @@ export function FieldDiaryForm({
         const url = await keepPhotoOnDevice(photoId, resized.file, resized.file.name, context);
         updatePhoto(photoId, { url, ...sizes, uploadedAt: null });
         setUploadMessage("Sem sinal: a foto ficou guardada neste aparelho e sobe junto com o registro.");
+        return true;
       } catch {
         setUploadMessage("Sem sinal, e este aparelho não conseguiu guardar a foto. Tente de novo quando houver sinal.");
+        return false;
       }
     } catch (error) {
       setUploadMessage(error instanceof Error ? error.message : "Não foi possível enviar a foto.");
+      return false;
     } finally {
       setUploadingPhotoIds((current) => current.filter((id) => id !== photoId));
     }
@@ -760,6 +782,12 @@ export function FieldDiaryForm({
               getOverwriteWarning={() => collectionRestartWarning(latestEntryRef.current, new Date())}
               feedback={captureFeedback}
               canMarkRelocated={executionStatus !== "relocated"}
+              pointPhoto={{
+                count: (entry.photos ?? []).filter((photo) => photo.url).length,
+                isUploading: uploadingPhotoIds.length > 0,
+                message: uploadMessage,
+              }}
+              onPointPhoto={addPointPhoto}
               onStart={() => void startCollection()}
               onReadPosition={() => void readPositionAgain()}
               onUseNearest={acceptNearestSuggestion}

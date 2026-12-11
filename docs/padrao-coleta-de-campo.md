@@ -314,6 +314,9 @@ Regras da captura (em código: `src/lib/collection-capture.ts`):
 - Quando uma planilha importada troca a coordenada de um registro, a origem é
   apagada; quando não troca, a origem, a precisão e o início da coleta são mantidos.
 - "Ler o GPS de novo" atualiza só a posição, sem mexer na hora.
+- O botão "Foto do ponto", no mesmo bloco, abre a câmera e guarda a foto em "Imagens
+  da coleta" com a legenda "Foto do ponto". Sem sinal, a foto fica no aparelho e sobe
+  com o registro, como as outras.
 
 ### Ponto mais próximo
 

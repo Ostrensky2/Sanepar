@@ -10,6 +10,8 @@
 import type { FieldDiaryEntry, FieldDiaryPhoto } from "@/lib/field-diary";
 
 export const DEVICE_PHOTO_PREFIX = "aparelho:";
+/** Legenda que o atalho "Foto do ponto", no início da coleta, põe na foto. */
+export const POINT_PHOTO_CAPTION = "Foto do ponto";
 const DB_NAME = "yvae-aparelho";
 const STORE = "fotos";
 const UPLOAD_TIMEOUT_MS = 45000;

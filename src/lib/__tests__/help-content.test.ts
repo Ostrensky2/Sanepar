@@ -189,3 +189,19 @@ describe("Diário de campo na Ajuda", () => {
     expect(dataHub).toContain("branco");
   });
 });
+
+describe("atalho “Foto do ponto” no início da coleta", () => {
+  it("a Ajuda usa o nome do botão e a legenda que o app põe na foto", async () => {
+    const { POINT_PHOTO_CAPTION } = await import("@/lib/field-photo-upload");
+    const panel = read("src/components/field-diary/collection-start.tsx");
+    const help = textOf(diary);
+
+    expect(POINT_PHOTO_CAPTION).toBe("Foto do ponto");
+    expect(panel).toContain('"Foto do ponto"');
+    // No celular, o botão abre a câmera de trás direto.
+    expect(panel).toContain('capture="environment"');
+    expect(help).toContain("Toque em “Foto do ponto”");
+    expect(help).toContain("legenda “Foto do ponto”");
+    expect(diary.controls.some((control) => control.label === "Foto do ponto")).toBe(true);
+  });
+});
