@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import {
   MAX_SAMPLES_PER_ENTRY,
+  SAMPLE_TRACE_KEYS,
   cleanManualCode,
+  filtrationTimeProblem,
   isInBiolog,
   manualCodeRepeatedMessage,
   normalizeSampleInput,
@@ -17,7 +19,9 @@ import {
   SAMPLES_TABLE as TABLE,
   isMissingSamplesTable,
   isMissingManualCodeColumn,
+  isMissingSampleTraceColumn,
   readBiologStatus,
+  sampleTraceFromRow,
   withBiologStatus,
   samplesFromRows as fromRows,
   type SampleRow,
@@ -40,6 +44,9 @@ const UNAVAILABLE_MESSAGE =
   "O banco ainda não recebeu a atualização das amostras do ponto. O registro de campo foi salvo; as amostras não.";
 const MANUAL_CODE_UNAVAILABLE_MESSAGE =
   "O banco ainda não recebeu a atualização do código manual. As amostras ficam guardadas no aparelho e sobem sozinhas depois da atualização.";
+
+const SAMPLE_TRACE_UNAVAILABLE_MESSAGE =
+  "O banco ainda não recebeu a atualização do volume conferido e da filtração por réplica. As amostras ficam guardadas no aparelho e sobem sozinhas depois da atualização.";
 
 type EntryRow = {
   id: string;
@@ -134,6 +141,8 @@ async function writeSamples(request: Request) {
   // Aparelho numa versão anterior (ou envio guardado antes da atualização) não manda o
   // código manual: aí vale o que já está gravado, em vez de apagar o que outro anotou.
   const withoutManualCode = new Set<string>();
+  // O mesmo para o volume conferido, as horas da filtração e a observação da réplica.
+  const withoutTrace = new Set<string>();
 
   for (const raw of rawSamples) {
     const input = normalizeSampleInput(raw);
@@ -147,6 +156,17 @@ async function writeSamples(request: Request) {
 
     if (typeof (raw as Record<string, unknown>).manualCode !== "string") {
       withoutManualCode.add(input.id);
+    }
+
+    if (!SAMPLE_TRACE_KEYS.some((key) => key in (raw as Record<string, unknown>))) {
+      withoutTrace.add(input.id);
+    }
+
+    if (filtrationTimeProblem(input)) {
+      return NextResponse.json(
+        { error: "Uma das amostras tem a hora da filtração incompleta ou invertida: falta o começo, ou o fim vem antes do começo." },
+        { status: 400 },
+      );
     }
 
     inputs.push(input);
@@ -243,6 +263,24 @@ async function writeSamples(request: Request) {
     }
   }
 
+  if (withoutTrace.size) {
+    const stored = new Map((existing.data ?? []).map((row) => [row.id, row]));
+
+    for (const sample of samples) {
+      if (!withoutTrace.has(sample.id)) continue;
+
+      const row = stored.get(sample.id);
+      const trace = sampleTraceFromRow(row ?? {});
+
+      // Volume que estava "não conferido" e foi trocado por esse aparelho: alguém digitou, então conta como conferido.
+      if (row && trace.quantityConfirmed === false && sample.quantity !== null && Number(row.quantity) !== sample.quantity) {
+        trace.quantityConfirmed = true;
+      }
+
+      Object.assign(sample, trace);
+    }
+  }
+
   const repeatedManual = repeatedManualCode(samples.map((sample) => sample.manualCode));
 
   if (repeatedManual) {
@@ -317,17 +355,25 @@ async function writeSamples(request: Request) {
     // assim a gravação de sempre não depende de o banco já ter recebido essa coluna.
     const withManualCode =
       samples.some((sample) => sample.manualCode) || existingRows.some((row) => Boolean(row.manual_code));
+    // O mesmo para o volume conferido, a filtração e a observação: as colunas só entram
+    // quando alguma amostra traz (ou já tinha) um desses dados.
+    const withTrace =
+      samples.some(hasTraceData) || existingRows.some((row) => hasTraceData(sampleTraceFromRow(row)));
     const saved = await supabase
       .from(TABLE)
       .upsert(
         samples.map((sample) =>
-          toRow(sample, entryId, exportedById.get(sample.id)?.project_code ?? projectCode, now, withManualCode),
+          toRow(sample, entryId, exportedById.get(sample.id)?.project_code ?? projectCode, now, withManualCode, withTrace),
         ),
         { onConflict: "id" },
       );
 
     if (saved.error && isMissingManualCodeColumn(saved.error)) {
       return NextResponse.json({ error: MANUAL_CODE_UNAVAILABLE_MESSAGE }, { status: 503 });
+    }
+
+    if (saved.error && isMissingSampleTraceColumn(saved.error)) {
+      return NextResponse.json({ error: SAMPLE_TRACE_UNAVAILABLE_MESSAGE }, { status: 503 });
     }
 
     if (saved.error) {
@@ -471,7 +517,22 @@ async function logSampleChange(
   }
 }
 
-function toRow(sample: SampleInput, entryId: string, projectCode: string, updatedAt: string, withManualCode: boolean) {
+/** Algum dado de rastreabilidade preenchido (volume marcado como conferido ou não, filtração, observação). */
+function hasTraceData(sample: Pick<SampleInput, "quantityConfirmed" | "filtrationStartTime" | "filtrationEndTime" | "notes">) {
+  return (
+    typeof sample.quantityConfirmed === "boolean" ||
+    Boolean(sample.filtrationStartTime || sample.filtrationEndTime || sample.notes)
+  );
+}
+
+function toRow(
+  sample: SampleInput,
+  entryId: string,
+  projectCode: string,
+  updatedAt: string,
+  withManualCode: boolean,
+  withTrace: boolean,
+) {
   return {
     id: sample.id,
     entry_id: entryId,
@@ -488,6 +549,14 @@ function toRow(sample: SampleInput, entryId: string, projectCode: string, update
     packaging: sample.packaging || null,
     box_position: sample.boxPosition || null,
     ...(withManualCode ? { manual_code: sample.manualCode || null } : {}),
+    ...(withTrace
+      ? {
+          quantity_confirmed: typeof sample.quantityConfirmed === "boolean" ? sample.quantityConfirmed : null,
+          filtration_start_time: sample.filtrationStartTime || null,
+          filtration_end_time: sample.filtrationEndTime || null,
+          notes: sample.notes || null,
+        }
+      : {}),
     updated_at: updatedAt,
   };
 }

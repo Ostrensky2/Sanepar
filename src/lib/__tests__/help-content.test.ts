@@ -39,6 +39,31 @@ describe("regras para toda a equipe", () => {
   });
 });
 
+describe("regra do volume por réplica", () => {
+  it("diz para conferir o volume, marcar a filtração e anotar a condição da água", () => {
+    const rule = teamRules.find((item) => item.title.includes("volume de cada réplica"));
+    const text = textOf(rule);
+
+    expect(rule).toBeDefined();
+    for (const expected of ["Confirmar 250 mL", "não conferido", "“Filtração”", "“Começou”", "“Terminou”", "Muito turva", "últimas 24 horas", "Turbidez (NTU)", "Observação desta réplica"]) {
+      expect(text).toContain(expected);
+    }
+    expect(rule?.modules).toContain("Diário de campo");
+  });
+
+  it("os textos da regra são os mesmos da tela", () => {
+    const panel = read("src/components/field-diary/samples-panel.tsx");
+    const water = read("src/components/field-diary/water-observation-panel.tsx");
+
+    for (const expected of [">Filtração<", "Começou", "Terminou", "Observação desta réplica", "Falta conferir o volume de"]) {
+      expect(panel).toContain(expected);
+    }
+    expect(panel).toMatch(/Confirmar \{quantityText\} \{type\.quantityUnit\}/);
+    expect(water).toContain("Condição da água no ponto");
+    expect(water).toContain("Choveu nas últimas 24 horas?");
+  });
+});
+
 describe("Diário de campo na Ajuda", () => {
   it("o exemplo de código é o que o app gera, e o antigo é reconhecido como antigo", () => {
     const code = buildSampleCode({

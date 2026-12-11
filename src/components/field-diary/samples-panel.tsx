@@ -1,23 +1,30 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Minus, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Minus, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { inputClassName } from "@/components/field-diary/constants";
 import { Field } from "@/components/field-diary/ui";
+import { localTimeOfDay } from "@/lib/collection-capture";
 import {
   MAX_SAMPLES_PER_ENTRY,
+  SAMPLE_NOTES_MAX_LENGTH,
   SAMPLE_POSITION_MAX_LENGTH,
   SAMPLE_MANUAL_CODE_MAX_LENGTH,
+  countVolumesNotChecked,
   describeSampleCounts,
   biologStatusGuidance,
   biologStatusLabel,
   describeSampleDraft,
   exportedDateLabel,
+  filtrationMinutes,
+  filtrationTimeProblem,
   isInBiolog,
   lastRemovableSample,
   sampleCodeOf,
   sampleCodeProblem,
   sampleShortLabel,
+  usesFiltration,
+  volumeCheckOfDraft,
   type SampleCodeConflict,
   type SampleCodeContext,
   type SampleDraft,
@@ -40,6 +47,13 @@ const fieldClassName = `${inputClassName} w-full min-w-0`;
 
 const secondaryButtonClassName =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-4 text-sm font-bold text-[var(--brand-navy-strong)] transition hover:bg-[var(--surface-muted)] disabled:opacity-60";
+
+const primaryButtonClassName =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--brand-navy-strong)] px-4 text-sm font-bold text-white transition hover:bg-[var(--brand-navy)] disabled:opacity-60";
+
+// Campo curto do cartão (volume, hora): cabe ao lado do botão no celular.
+const compactFieldClassName = `${inputClassName} min-h-12 w-28 min-w-0`;
+const timeFieldClassName = `${inputClassName} min-h-12 w-36 min-w-0`;
 
 /**
  * Bloco "Amostras do ponto" do registro de campo. Só mostra e pergunta; quem guarda
@@ -90,6 +104,7 @@ export function SamplesPanel({
 }) {
   const [typeToAdd, setTypeToAdd] = useState<SampleTypeId>("water");
   const codeProblem = sampleCodeProblem(samples, context);
+  const volumesNotChecked = countVolumesNotChecked(samples);
   const conflictIds = new Set(conflicts.map((conflict) => conflict.sampleId));
   const canAdd = samples.length < MAX_SAMPLES_PER_ENTRY;
 
@@ -147,6 +162,15 @@ export function SamplesPanel({
           {codeProblem ? (
             <p role="alert" className="mt-2 text-sm font-semibold text-amber-900">
               {codeProblem}
+            </p>
+          ) : null}
+
+          {volumesNotChecked ? (
+            <p role="status" className="mt-2 text-sm font-semibold text-amber-900">
+              {volumesNotChecked === 1
+                ? "Falta conferir o volume de 1 amostra."
+                : `Falta conferir o volume de ${volumesNotChecked} amostras.`}{" "}
+              Em cada uma, toque em “Confirmar” se o volume estiver certo, ou digite o volume que foi filtrado.
             </p>
           ) : null}
 
@@ -378,6 +402,11 @@ function SampleCard({
         </p>
       ) : null}
       <p className="mt-1 text-sm text-[var(--ink-soft)]">{details || "Sem detalhes informados."}</p>
+      {sample.notes?.trim() ? (
+        <p className="mt-1 text-sm text-[var(--ink-soft)]">Observação: {sample.notes.trim()}</p>
+      ) : null}
+
+      <SampleTraceFields sample={sample} onChange={onChange} />
 
       {codeChanged ? (
         <p role="status" className="mt-2 flex items-start gap-2 text-sm font-semibold text-amber-900">
@@ -429,15 +458,6 @@ function SampleCard({
               />
             </Field>
           ) : null}
-          <Field label={`${type.quantityLabel} (${type.quantityUnit})`}>
-            <input
-              value={sample.quantity}
-              onChange={(event) => onChange({ quantity: event.target.value })}
-              className={fieldClassName}
-              inputMode="decimal"
-              maxLength={10}
-            />
-          </Field>
           <Field label="Conservante">
             <select
               value={sample.conservation}
@@ -494,9 +514,151 @@ function SampleCard({
               maxLength={SAMPLE_POSITION_MAX_LENGTH}
             />
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Observação desta réplica">
+              <textarea
+                value={sample.notes ?? ""}
+                onChange={(event) => onChange({ notes: event.target.value })}
+                className={`${fieldClassName} min-h-20`}
+                placeholder="Ex: filtro entupiu, trocou de filtro, água com muito sedimento"
+                maxLength={SAMPLE_NOTES_MAX_LENGTH}
+              />
+            </Field>
+          </div>
         </div>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * O que a equipe anota em cada réplica sem abrir o cartão: o volume (com a conferência
+ * em um toque) e, nas amostras filtradas, quando a filtração começou e terminou.
+ */
+function SampleTraceFields({
+  sample,
+  onChange,
+}: {
+  sample: SampleDraft;
+  onChange: (patch: Partial<SampleDraft>) => void;
+}) {
+  const type = getSampleType(sample.sampleType);
+  const shortLabel = sampleShortLabel(sample);
+  const check = volumeCheckOfDraft(sample);
+  const quantityText = sample.quantity.trim();
+  const filtrationProblem = filtrationTimeProblem(sample);
+  const minutes = filtrationMinutes(sample);
+
+  return (
+    <div className="mt-3 grid gap-3 border-t border-[var(--line-ghost)] pt-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="type-label grid gap-1 text-slate-500">
+          {type.quantityLabel} ({type.quantityUnit})
+          <input
+            value={sample.quantity}
+            // Quem digita o volume já está conferindo: não precisa tocar em "Confirmar".
+            onChange={(event) =>
+              onChange({ quantity: event.target.value, quantityConfirmed: Boolean(event.target.value.trim()) })
+            }
+            aria-label={`${type.quantityLabel} da amostra ${shortLabel} (${type.quantityUnit})`}
+            className={compactFieldClassName}
+            inputMode="decimal"
+            maxLength={10}
+          />
+        </label>
+        {check === "nao_conferido" ? (
+          <button
+            type="button"
+            onClick={() => onChange({ quantityConfirmed: true })}
+            aria-label={`Confirmar ${quantityText} ${type.quantityUnit} na amostra ${shortLabel}`}
+            className={primaryButtonClassName}
+          >
+            <Check className="h-4 w-4" aria-hidden="true" />
+            Confirmar {quantityText} {type.quantityUnit}
+          </button>
+        ) : null}
+        {check === "conferido" ? (
+          <>
+            <span className="inline-flex min-h-12 items-center gap-1 text-sm font-bold text-emerald-800">
+              <Check className="h-4 w-4" aria-hidden="true" />
+              Conferido
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange({ quantityConfirmed: false })}
+              aria-label={`Desfazer a conferência do volume da amostra ${shortLabel}`}
+              className="inline-flex min-h-12 items-center rounded-xl px-3 text-sm font-bold text-[var(--brand-navy-strong)] underline"
+            >
+              Desfazer
+            </button>
+          </>
+        ) : null}
+        {check === "sem_volume" ? (
+          <span className="inline-flex min-h-12 items-center text-sm font-semibold text-amber-900">Sem volume informado</span>
+        ) : null}
+      </div>
+
+      {usesFiltration(sample.sampleType) ? (
+        <div role="group" aria-label={`Filtração da amostra ${shortLabel}`}>
+          <p className="type-label text-slate-500">Filtração</p>
+          <div className="mt-1 flex flex-wrap items-end gap-2">
+            {sample.filtrationStartTime ? (
+              <label className="type-label grid gap-1 text-slate-500">
+                Começou
+                <input
+                  type="time"
+                  value={sample.filtrationStartTime}
+                  onChange={(event) => onChange({ filtrationStartTime: event.target.value })}
+                  aria-label={`Hora em que a filtração da amostra ${shortLabel} começou`}
+                  className={timeFieldClassName}
+                />
+              </label>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onChange({ filtrationStartTime: localTimeOfDay(new Date()) })}
+                aria-label={`Marcar agora o começo da filtração da amostra ${shortLabel}`}
+                className={`${secondaryButtonClassName} min-w-28 flex-1 sm:flex-none`}
+              >
+                Começou
+              </button>
+            )}
+            {sample.filtrationEndTime ? (
+              <label className="type-label grid gap-1 text-slate-500">
+                Terminou
+                <input
+                  type="time"
+                  value={sample.filtrationEndTime}
+                  onChange={(event) => onChange({ filtrationEndTime: event.target.value })}
+                  aria-label={`Hora em que a filtração da amostra ${shortLabel} terminou`}
+                  className={timeFieldClassName}
+                />
+              </label>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onChange({ filtrationEndTime: localTimeOfDay(new Date()) })}
+                disabled={!sample.filtrationStartTime}
+                aria-label={`Marcar agora o fim da filtração da amostra ${shortLabel}`}
+                className={`${secondaryButtonClassName} min-w-28 flex-1 sm:flex-none`}
+              >
+                Terminou
+              </button>
+            )}
+            {minutes !== null ? (
+              <span className="inline-flex min-h-12 items-center text-sm font-bold text-[var(--brand-navy-strong)]">
+                {minutes} min
+              </span>
+            ) : null}
+          </div>
+          {filtrationProblem ? (
+            <p role="alert" className="mt-1 text-sm font-semibold text-amber-900">
+              Confira as horas: {filtrationProblem}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

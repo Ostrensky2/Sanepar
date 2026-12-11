@@ -15,6 +15,12 @@ import {
 } from "@/lib/field-diary-validation";
 import { captureRowColumns, normalizeGpsAccuracy, parseCoordinateSource } from "@/lib/collection-capture";
 import { classifyFieldDiaryImport, diffFieldDiaryEntries } from "@/lib/imports/conflict-detection";
+import {
+  WATER_OBSERVATION_COLUMNS,
+  parseRainLast24h,
+  parseWaterTurbidity,
+  waterObservationColumns,
+} from "@/lib/water-observation";
 
 export const runtime = "nodejs";
 
@@ -41,6 +47,9 @@ type FieldDiaryRow = {
   municipality: string;
   activities: string[];
   water_visual_conditions: string[];
+  /** Só existem depois da migration 20261211120000 (turbidez visual e chuva nas últimas 24 h). */
+  water_turbidity?: string | null;
+  rain_last_24h?: string | null;
   has_occurrence: boolean;
   occurrence_type: string | null;
   occurrence_description: string | null;
@@ -146,6 +155,12 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
   const clientSendsCapture = Boolean(
     payload.entry && typeof payload.entry === "object" && "coordinateSource" in payload.entry,
   );
+  // O mesmo para a turbidez visual e a chuva nas últimas 24 h: quem não manda não apaga.
+  const clientSendsWaterObservation = Boolean(
+    payload.entry &&
+      typeof payload.entry === "object" &&
+      ("waterTurbidity" in payload.entry || "rainLast24h" in payload.entry),
+  );
   const normalized = normalizeFieldDiaryEntry(payload.entry);
 
   if (!normalized) {
@@ -203,22 +218,33 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
     applyCaptureFromOlderClient(rowToSave, entry, previousEntry);
   }
 
+  // Aparelho numa versão anterior não conhece a turbidez visual nem a chuva nas últimas
+  // 24 h: as colunas saem do comando e o banco fica com o que já tinha.
+  let rowForDatabase: Record<string, unknown> = clientSendsWaterObservation
+    ? rowToSave
+    : withoutColumns(rowToSave, WATER_OBSERVATION_COLUMNS);
+
   let result = await supabase
     .from("field_diary_entries")
-    .upsert(rowToSave, { onConflict: "id" })
+    .upsert(rowForDatabase, { onConflict: "id" })
     .select("*")
     .single<FieldDiaryRow>();
 
-  // Banco ainda sem as colunas de captura (migration não aplicada): o registro de
-  // campo não pode deixar de ser gravado por isso. Grava sem elas e avisa no log.
-  if (result.error && isMissingCaptureColumn(result.error)) {
-    console.warn("[field-diary] colunas de captura ausentes no banco; registro gravado sem elas", {
+  // Banco ainda sem colunas opcionais (migration não aplicada): o registro de campo não
+  // pode deixar de ser gravado por isso. Grava sem elas e avisa no log.
+  for (const group of OPTIONAL_COLUMN_GROUPS) {
+    if (!result.error || !isMissingColumn(result.error, group.columns)) {
+      continue;
+    }
+
+    console.warn(`[field-diary] colunas de ${group.name} ausentes no banco; registro gravado sem elas`, {
       entryId: entry.id,
       code: result.error.code,
     });
+    rowForDatabase = withoutColumns(rowForDatabase, group.columns);
     result = await supabase
       .from("field_diary_entries")
-      .upsert(withoutCaptureColumns(rowToSave), { onConflict: "id" })
+      .upsert(rowForDatabase, { onConflict: "id" })
       .select("*")
       .single<FieldDiaryRow>();
   }
@@ -272,19 +298,24 @@ const CAPTURE_COLUMNS = ["coordinate_source", "gps_accuracy_m", "collection_star
 
 type RowWithCapture = { [Column in (typeof CAPTURE_COLUMNS)[number]]?: unknown };
 
-function withoutCaptureColumns<Row extends RowWithCapture>(row: Row) {
-  const captureColumns: readonly string[] = CAPTURE_COLUMNS;
+/**
+ * Colunas que o banco pode ainda não ter (cada grupo veio numa migration). Se o banco
+ * reclamar de uma delas, o registro é gravado sem o grupo.
+ */
+const OPTIONAL_COLUMN_GROUPS: ReadonlyArray<{ name: string; columns: readonly string[] }> = [
+  { name: "captura", columns: CAPTURE_COLUMNS },
+  { name: "condição da água (turbidez visual e chuva)", columns: WATER_OBSERVATION_COLUMNS },
+];
 
-  return Object.fromEntries(
-    Object.entries(row).filter(([column]) => !captureColumns.includes(column)),
-  ) as Omit<Row, (typeof CAPTURE_COLUMNS)[number]>;
+function withoutColumns(row: Record<string, unknown>, columns: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([column]) => !columns.includes(column)));
 }
 
-function isMissingCaptureColumn(error: { code?: string; message?: string }) {
+function isMissingColumn(error: { code?: string; message?: string }, columns: readonly string[]) {
   // PGRST204: coluna fora do cache de esquema do PostgREST; 42703: coluna inexistente.
   return (
     (error.code === "PGRST204" || error.code === "42703") &&
-    CAPTURE_COLUMNS.some((column) => String(error.message ?? "").includes(column))
+    columns.some((column) => String(error.message ?? "").includes(column))
   );
 }
 
@@ -376,6 +407,9 @@ async function prepareInsertRow(
       ? { coordinateSource: entry.coordinateSource, gpsAccuracyM: entry.gpsAccuracyM ?? null }
       : {}),
     collectionStartedAt: entry.collectionStartedAt ?? merged.collectionStartedAt ?? null,
+    // A comparação com a planilha não olha estes dois: vale o que acabou de chegar, se veio.
+    waterTurbidity: entry.waterTurbidity || merged.waterTurbidity || "",
+    rainLast24h: entry.rainLast24h || merged.rainLast24h || "",
     id: existing.id,
   });
 }
@@ -401,6 +435,8 @@ function fromRow(row: FieldDiaryRow): FieldDiaryEntry {
     municipality: row.municipality,
     activities: row.activities,
     waterVisualConditions: row.water_visual_conditions,
+    waterTurbidity: parseWaterTurbidity(row.water_turbidity) ?? "",
+    rainLast24h: parseRainLast24h(row.rain_last_24h) ?? "",
     hasOccurrence: row.has_occurrence,
     occurrenceType: row.occurrence_type,
     occurrenceDescription: row.occurrence_description,
@@ -440,6 +476,7 @@ function toRow(entry: FieldDiaryEntry) {
     municipality: entry.municipality,
     activities: entry.activities,
     water_visual_conditions: entry.waterVisualConditions,
+    ...waterObservationColumns(entry),
     has_occurrence: entry.hasOccurrence,
     occurrence_type: entry.hasOccurrence ? entry.occurrenceType || null : null,
     occurrence_description: entry.hasOccurrence ? entry.occurrenceDescription || null : null,

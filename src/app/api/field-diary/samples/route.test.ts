@@ -659,6 +659,98 @@ describe("PUT /api/field-diary/samples", () => {
     expect((await response.json()).error).toContain("código manual");
   });
 
+  it("grava o volume conferido, as horas da filtração e a observação de cada réplica, e devolve tudo", async () => {
+    const response = await put(
+      body({
+        samples: [
+          sample(1, { quantity: 250, quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "" }),
+          sample(2, { quantity: 180, quantityConfirmed: true, filtrationStartTime: "9:35", filtrationEndTime: "", notes: "  Filtro entupiu aos 180 mL " }),
+          sample(3, { quantity: 250, quantityConfirmed: false, filtrationStartTime: "", filtrationEndTime: "", notes: "" }),
+        ],
+      }),
+    );
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(db.samples.map((row) => [row.quantity, row.quantity_confirmed, row.filtration_start_time, row.filtration_end_time, row.notes])).toEqual([
+      [250, true, "09:12", "09:31", null],
+      [180, true, "09:35", null, "Filtro entupiu aos 180 mL"],
+      [250, false, null, null, null],
+    ]);
+    expect(payload.samples.map((item: Row) => [item.quantity, item.quantityConfirmed, item.filtrationStartTime, item.filtrationEndTime, item.notes])).toEqual([
+      [250, true, "09:12", "09:31", ""],
+      [180, true, "09:35", "", "Filtro entupiu aos 180 mL"],
+      [250, false, "", "", ""],
+    ]);
+  });
+
+  it("sem esses dados, o envio não cita as colunas novas (funciona antes de o banco recebê-las)", async () => {
+    await put(body());
+
+    for (const column of ["quantity_confirmed", "filtration_start_time", "filtration_end_time", "notes"]) {
+      expect(db.samples[0]).not.toHaveProperty(column);
+    }
+  });
+
+  it("aparelho em versão anterior, que não manda esses campos, não apaga o que está gravado", async () => {
+    db.samples = [
+      savedRow(1, { quantity: "180.000", quantity_confirmed: true, filtration_start_time: "09:12", filtration_end_time: "09:31", notes: "Filtro entupiu" }),
+    ];
+
+    const response = await put(body({ samples: [sample(1, { quantity: 180, packaging: "Caixa térmica" }), sample(2)] }));
+    const payload = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(db.samples.find((row) => row.id === id(1))).toMatchObject({
+      packaging: "Caixa térmica", quantity_confirmed: true, filtration_start_time: "09:12", filtration_end_time: "09:31", notes: "Filtro entupiu",
+    });
+    // A amostra nova desse aparelho fica sem a marca: é tratada como as gravadas antes da regra.
+    expect(db.samples.find((row) => row.id === id(2))).toMatchObject({ quantity_confirmed: null, filtration_start_time: null, notes: null });
+    expect(payload.samples[0]).toMatchObject({ quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu" });
+    expect(payload.samples[1]).toMatchObject({ quantityConfirmed: null, filtrationStartTime: "", notes: "" });
+  });
+
+  it("aparelho em versão anterior que troca o volume de uma amostra não conferida: passa a contar como conferido", async () => {
+    db.samples = [savedRow(1, { quantity: "250.000", quantity_confirmed: false }), savedRow(2, { quantity: "250.000", quantity_confirmed: false })];
+
+    const response = await put(body({ samples: [sample(1, { quantity: 190 }), sample(2, { quantity: 250 })] }));
+
+    expect(response.status).toBe(200);
+    expect(db.samples.find((row) => row.id === id(1))).toMatchObject({ quantity: 190, quantity_confirmed: true });
+    expect(db.samples.find((row) => row.id === id(2))).toMatchObject({ quantity: 250, quantity_confirmed: false });
+  });
+
+  it("desfazer a conferência e apagar a observação limpa o que estava gravado", async () => {
+    db.samples = [savedRow(1, { quantity_confirmed: true, filtration_start_time: "09:12", filtration_end_time: "09:31", notes: "Filtro entupiu" })];
+
+    const response = await put(
+      body({ samples: [sample(1, { quantityConfirmed: false, filtrationStartTime: "", filtrationEndTime: "", notes: "" })] }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(db.samples[0]).toMatchObject({ quantity_confirmed: false, filtration_start_time: null, filtration_end_time: null, notes: null });
+  });
+
+  it("filtração que termina antes de começar: recusa e não grava nada", async () => {
+    const response = await put(
+      body({ samples: [sample(1, { quantityConfirmed: true, filtrationStartTime: "09:31", filtrationEndTime: "09:12", notes: "" })] }),
+    );
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("filtração");
+    expect(db.samples).toHaveLength(0);
+  });
+
+  it("banco ainda sem as colunas da conferência do volume: 503, para o aparelho guardar e tentar de novo", async () => {
+    db.upsertError = { code: "PGRST204", message: "Could not find the 'quantity_confirmed' column of 'field_diary_samples' in the schema cache" };
+
+    const response = await put(body({ samples: [sample(1, { quantityConfirmed: true })] }));
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain("volume conferido");
+    expect(db.samples).toHaveLength(0);
+  });
+
   it("registro que não existe: 404", async () => {
     expect((await put(body({ entryId: "não-existe" }))).status).toBe(404);
   });

@@ -8,6 +8,7 @@ A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'
 
 | Arquivo | Papel |
 |---|---|
+| `supabase/migrations/20261211120000_field_replica_volume_condition.sql` | Rastreabilidade por réplica (dezembro de 2026): colunas opcionais `quantity_confirmed`, `filtration_start_time`, `filtration_end_time` e `notes` na amostra; `water_turbidity` e `rain_last_24h` no registro de campo. O item entregue ao Biolog passa a levar esses dados quando preenchidos. Só acrescenta. |
 | `supabase/migrations/20261129150000_field_diary_samples_manual_code.sql` | Coluna opcional `manual_code` na amostra (código manual do frasco) e o campo `manualCode` no item entregue ao Biolog. Só acrescenta. |
 | `supabase/migrations/20261129120000_biolog_sample_handoff.sql` | Esquema `private`: clientes do Biolog (só hash do segredo), situação de cada amostra no destino (`field_sample_handoffs`), histórico de recibos e auditoria. Funções `biolog_*` só para `service_role`. Trava: amostra no Biolog não pode ser apagada. Não altera dado existente nem a conexão do Tape. |
 | `src/lib/integrations/biolog/protocol.ts` | Projeção pura de cada amostra para o contrato, hash do conteúdo e validação dos recibos. |
@@ -82,6 +83,12 @@ Regras do item:
 - `photos`: só a referência; o arquivo não vai nesta versão.
 - `sampleCode` é o código da etiqueta e deve ser o código definitivo no Biolog. Formatos aceitos: `YVA-0136-071126-0905-AG1` (atual) e `YVA-071126-0136-AG1` (até 13/11/2026).
 - `manualCode` é o código que a equipe escreveu à mão no frasco ou no filtro, o "Código manual" do Yva'e (até 24 caracteres; `null` quando não usou). É um código ALTERNATIVO da mesma amostra, associado ao `sampleCode`: guarde-o como identificador secundário e use-o na busca, nunca como código definitivo. Só é único dentro do registro de campo (ponto + dia); o mesmo código manual pode se repetir em outro ponto. Não é o "Código de Campo": esse nome continua sendo o do código completo (`sampleCode`).
+- Campos OPCIONAIS da rastreabilidade por réplica (a partir da versão que publicar a migração 20261211120000). Só aparecem quando a equipe preencheu; item sem eles sai exatamente como saía, com o mesmo `contentHash`. Trate a ausência como "não informado":
+  - `sample.quantityConfirmed` (`true` ou `false`): `true` = a equipe conferiu no frasco ou digitou o volume de `quantity`; `false` = ficou o valor que o app sugere (250 mL). Ausente = amostra gravada antes da regra: não se sabe.
+  - `sample.filtration`: `{ "startTime": "13:36", "endTime": "13:55" }`, hora local (HH:MM) do começo e do fim da filtração desta réplica; `endTime` pode vir `null`.
+  - `sample.notes`: observação da réplica (até 500 caracteres), por exemplo "Filtro entupiu aos 180 mL".
+  - `collection.turbidityVisual`: turbidez da água a olho, no ponto: `clara`, `pouco_turva`, `turva` ou `muito_turva`. A turbidez medida com aparelho continua em `parameters` (`turbidity`, NTU).
+  - `collection.rainLast24h`: chuva nas últimas 24 horas no ponto: `nao`, `fraca`, `forte` ou `nao_sei`.
 - `sourceId` é a identidade estável da amostra no Yva'e: use-a como chave externa única, não o código nem a data.
 - `contentHash` = SHA-256 do JSON canônico de `payload` (chaves em ordem, sem espaços). Muda quando qualquer dado do item muda.
 - `previousReceipt` vem preenchido quando a amostra volta depois de um recibo: é uma correção (ou nova tentativa, se foi recusada). Não sobrescreva o que o laboratório já tem sem aceite.

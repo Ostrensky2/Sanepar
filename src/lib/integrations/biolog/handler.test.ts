@@ -103,6 +103,44 @@ describe("item do contrato yvae-biolog/1", () => {
     expect(buildItem(labelled).contentHash).not.toBe(buildItem(row(2)).contentHash);
   });
 
+  it("amostra sem os dados novos de rastreabilidade sai igual a antes: o hash das já entregues não muda", () => {
+    // Hash calculado na versão 2.1.9, antes de o item ganhar os campos opcionais.
+    const before = "4bf89cbfcf1a6801068aa6ca2a6c79a94a7c739b8bc3edfa4f48bce0552f2d17";
+    expect(buildItem(row(1)).contentHash).toBe(before);
+
+    // Banco já com as colunas novas, mas vazias nesta amostra: continua igual.
+    const migrated = row(1);
+    migrated.sample = { ...migrated.sample, manual_code: null, quantity_confirmed: null, filtration_start_time: null, filtration_end_time: null, notes: null };
+    migrated.entry = { ...migrated.entry, water_turbidity: null, rain_last_24h: null };
+    const item = buildItem(migrated);
+
+    expect(item.contentHash).toBe(before);
+    for (const key of ["quantityConfirmed", "filtration", "notes"]) expect(item.payload.sample).not.toHaveProperty(key);
+    for (const key of ["turbidityVisual", "rainLast24h"]) expect(item.payload.collection).not.toHaveProperty(key);
+  });
+
+  it("leva o volume conferido, a filtração e a observação da réplica, e a turbidez e a chuva do ponto, quando preenchidos", () => {
+    const filled = row(2);
+    filled.sample = {
+      ...filled.sample, quantity: 180, quantity_confirmed: true, filtration_start_time: "13:36", filtration_end_time: "13:55",
+      notes: "Filtro entupiu aos 180 mL",
+    };
+    filled.entry = { ...filled.entry, water_turbidity: "muito_turva", rain_last_24h: "forte" };
+    const item = buildItem(filled);
+
+    expect(item.payload.sample).toMatchObject({
+      quantity: 180, quantityConfirmed: true, filtration: { startTime: "13:36", endTime: "13:55" }, notes: "Filtro entupiu aos 180 mL",
+    });
+    expect(item.payload.collection).toMatchObject({ turbidityVisual: "muito_turva", rainLast24h: "forte" });
+    expect(item.contentHash).not.toBe(buildItem(row(2)).contentHash);
+
+    // Volume que ficou no valor sugerido vai marcado como não conferido; filtração só com o começo vai com o fim nulo.
+    const unchecked = row(3);
+    unchecked.sample = { ...unchecked.sample, quantity_confirmed: false, filtration_start_time: "13:40" };
+    expect(buildItem(unchecked).payload.sample).toMatchObject({ quantityConfirmed: false, filtration: { startTime: "13:40", endTime: null } });
+    expect(buildItem(unchecked).payload.sample).not.toHaveProperty("notes");
+  });
+
   it("marca o branco como BRANCO e distingue profundidade 0 de não informada", () => {
     expect(buildItem(row(9)).payload.sample.category).toBe("BRANCO");
     const empty = row(2);

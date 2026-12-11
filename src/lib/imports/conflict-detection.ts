@@ -46,7 +46,13 @@ const COMPARED_FIELDS: Array<keyof FieldDiaryEntry> = [
 
 // O histórico também guarda de onde veio a coordenada (GPS, planejada ou digitada).
 // Ela fica fora da comparação com a planilha, que nunca traz essa informação.
-const HISTORY_FIELDS: Array<keyof FieldDiaryEntry> = [...COMPARED_FIELDS, "coordinateSource"];
+// O mesmo vale para a turbidez visual e a chuva nas últimas 24 h, anotadas só no app.
+const HISTORY_FIELDS: Array<keyof FieldDiaryEntry> = [
+  ...COMPARED_FIELDS,
+  "coordinateSource",
+  "waterTurbidity",
+  "rainLast24h",
+];
 
 export function classifyFieldDiaryImport(
   incoming: FieldDiaryEntry,
