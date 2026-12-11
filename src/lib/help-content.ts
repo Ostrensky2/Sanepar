@@ -186,6 +186,15 @@ export const helpModules: HelpModule[] = [
         ],
       },
       {
+        title: "Exportar o Diário de campo com o volume de cada réplica",
+        steps: [
+          "Na aba Campo, escolha a campanha e abra Exportar › Diário desta campanha (.xlsx). Precisa de internet: o app lê as amostras na nuvem.",
+          "A aba “Por ponto (SIA)” traz uma linha por ponto coletado: data, hora, coordenadas, distância ao ponto planejado, volume filtrado de R1 a R5 e do branco (em mL), minutos de filtração, turbidez, chuva e observações.",
+          "Célula de volume com fundo âmbar = a equipe não conferiu o volume. A coluna “Volume não conferido em” lista essas réplicas.",
+          "A aba “Resumo por dia de campanha” (antes “Resumo agregado”) soma os registros de cada dia. A aba “Diário de campo completo” traz todos os campos de cada registro. A aba “Leia-me” explica as outras.",
+        ],
+      },
+      {
         title: "Gerar a planilha das amostras para o Biolog",
         steps: [
           "Na aba Campo, escolha a campanha e abra Exportar › Planilha para o Biolog (.xlsx).",
@@ -200,7 +209,7 @@ export const helpModules: HelpModule[] = [
       { label: "Campanha exibida", detail: "Troca todo o conteúdo da tela; a fase aparece ao lado do nome. Nada de uma campanha entra na outra." },
       { label: "Subabas de Resultados", detail: "Visão geral, Por campanha, Mapa, Tipos de efeito, Exóticas e Por ponto." },
       { label: "Faixas de cor", detail: "Escala fixa de 0 a 1 em cinco faixas: até 0,05; de 0,05 a 0,15; de 0,15 a 0,35; de 0,35 a 0,70; e de 0,70 a 1." },
-      { label: "Exportar (aba Campo)", detail: "Diário desta campanha, diário de todas as campanhas ou planilha das amostras para o Biolog." },
+      { label: "Exportar (aba Campo)", detail: "Diário desta campanha ou de todas as campanhas (com a aba “Por ponto (SIA)”, que traz o volume de cada réplica), ou a planilha das amostras para o Biolog." },
     ],
     notes: [
       "O índice vai de 0 a 1 em escala fixa, igual em todas as campanhas. Não é probabilidade de dano nem classe de risco.",
@@ -218,6 +227,10 @@ export const helpModules: HelpModule[] = [
       {
         issue: "Ponto aparece como “sem estimativa”",
         action: "Há leitura no ponto, mas falta um marcador para afirmar a nota. Abra a ficha em Por ponto para ver quais marcadores foram utilizáveis.",
+      },
+      {
+        issue: "Planilha do Diário saiu sem a aba “Por ponto (SIA)”",
+        action: "O app não conseguiu ler as amostras na nuvem (sem internet ou sessão expirada); o aviso na tela diz o motivo. Exporte de novo com internet.",
       },
       {
         issue: "Planilha para o Biolog sem amostras",

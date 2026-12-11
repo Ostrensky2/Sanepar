@@ -64,6 +64,25 @@ describe("regra do volume por réplica", () => {
   });
 });
 
+describe("planilha do Diário de campo por ponto", () => {
+  it("a Ajuda explica as abas com os mesmos nomes que a planilha usa", () => {
+    const campaigns = helpModules.find((module) => textOf(module).includes("Planilha para o Biolog (.xlsx)"))!;
+    const help = textOf(campaigns);
+    const workbook = read("src/lib/campaign-workbook-export.ts");
+    const pointSheet = read("src/lib/point-collection-sheet.ts");
+
+    for (const expected of ["Por ponto (SIA)", "Resumo por dia de campanha", "Diário de campo completo", "Leia-me", "Resumo agregado", "fundo âmbar", "Volume não conferido em"]) {
+      expect(help).toContain(expected);
+    }
+    expect(help).toContain("Diário desta campanha (.xlsx)");
+    expect(read("src/components/campaigns-page-content.tsx")).toContain("Diário desta campanha (.xlsx)");
+    expect(pointSheet).toContain('POINT_SHEET_NAME = "Por ponto (SIA)"');
+    expect(pointSheet).toContain('"Volume não conferido em"');
+    expect(workbook).toContain('FIELD_DIARY_SUMMARY_SHEET_NAME = "Resumo por dia de campanha"');
+    expect(workbook).toContain('FIELD_DIARY_GUIDE_SHEET_NAME = "Leia-me"');
+  });
+});
+
 describe("Diário de campo na Ajuda", () => {
   it("o exemplo de código é o que o app gera, e o antigo é reconhecido como antigo", () => {
     const code = buildSampleCode({

@@ -17,7 +17,9 @@ import { SectionTabs } from "@/components/section-tabs";
 import {
   addCampaignResultsSheet,
   addFieldDiaryEntriesSheet,
+  addFieldDiaryGuideSheet,
   addFieldDiarySummarySheet,
+  addPointCollectionSheet,
   addPublishedResultsSheets,
   buildCampaignResultsFileName,
   downloadBlob,
@@ -53,6 +55,7 @@ import {
   type FieldRecordSaveOutcome,
 } from "@/lib/field-collection-client";
 import { submitFieldRecord } from "@/lib/field-record-sync";
+import { fetchPointSheetData, fieldDiaryExportMessage } from "@/lib/point-collection-sheet-client";
 import { canUseBrowserOnlyPersistence } from "@/lib/browser-persistence";
 import {
   campaignPointMatchesSelectedCampaign,
@@ -544,14 +547,25 @@ export function CampaignsPageContent({
           a.locationName.localeCompare(b.locationName, "pt-BR"),
       );
 
+      // A aba por ponto precisa das amostras, que não ficam na tela: lê da nuvem agora.
+      const pointData = await fetchPointSheetData(sortedEntries);
+      const pointSheet = pointData.ok ? addPointCollectionSheet(workbook, pointData.input) : null;
+
       addFieldDiarySummarySheet(workbook, sortedEntries, exportCampaignLabel);
       addFieldDiaryEntriesSheet(workbook, sortedEntries);
+      addFieldDiaryGuideSheet(workbook, { withPointSheet: Boolean(pointSheet) });
 
       await downloadWorkbook(
         workbook,
         `${slugifyFileName(exportCampaignLabel)}-diario-de-campo.xlsx`,
       );
-      setExportMessage(`Planilha exportada com ${sortedEntries.length} registros.`);
+      setExportMessage(
+        fieldDiaryExportMessage({
+          records: sortedEntries.length,
+          pointSheet,
+          error: pointData.ok ? undefined : pointData.error,
+        }),
+      );
     } catch {
       setExportMessage("Não foi possível exportar a planilha agora.");
     } finally {
