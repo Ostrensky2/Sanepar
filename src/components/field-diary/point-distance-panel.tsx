@@ -20,18 +20,23 @@ type PointDistanceEntry = {
 
 /**
  * Distância entre a coordenada do registro e a planejada do ponto. Dentro do raio, só
- * informa. Fora do raio, pede a justificativa: sem ela o registro não é salvo. Em ponto
- * marcado como realocado, o motivo da realocação já vale como justificativa.
+ * informa, sem aviso. Fora do raio, pede a justificativa (sem ela o registro não é salvo)
+ * e oferece marcar o ponto como realocado. Em ponto marcado como realocado, o motivo da
+ * realocação já vale como justificativa. É o único aviso de distância do registro: o
+ * aviso antigo de 200 m foi substituído por esta regra.
  * Sem distância no registro (ponto sem coordenada planejada, registro antigo), não mostra nada.
  */
 export function PointDistancePanel({
   entry,
   executionStatus,
   onChangeReason,
+  onMarkRelocated,
 }: {
   entry: PointDistanceEntry;
   executionStatus: PointExecutionStatus;
   onChangeReason: (reason: string) => void;
+  /** A coleta foi feita em outro lugar de propósito: a situação do ponto vira "Realocado". */
+  onMarkRelocated: () => void;
 }) {
   const description = describePointDistance(entry);
 
@@ -91,6 +96,20 @@ export function PointDistancePanel({
         <p className="mt-2 text-sm font-semibold text-amber-900">
           O ponto está marcado como realocado: o motivo da realocação já vale como justificativa.
         </p>
+      ) : null}
+      {executionStatus !== "relocated" ? (
+        <div className="mt-3">
+          <p className="text-sm text-amber-900">
+            Se o ponto mudou de lugar, marque como realocado e escreva o motivo da realocação.
+          </p>
+          <button
+            type="button"
+            onClick={onMarkRelocated}
+            className="mt-2 inline-flex min-h-12 items-center justify-center rounded-xl border border-amber-400 bg-white px-4 text-sm font-bold text-amber-900 transition hover:bg-amber-100"
+          >
+            Marcar como realocado
+          </button>
+        </div>
       ) : null}
     </section>
   );

@@ -362,7 +362,7 @@ export const helpModules: HelpModule[] = [
       "Amostras gravadas até a versão 2.0.8 ficam com a conservação e o preservante que tinham. Ao editar, a opção antiga aparece como “(opção antiga)”; o plâncton antigo, gravado em mL, aparece convertido em L.",
       "Enquanto a amostra não sai na planilha do Biolog, o código acompanha o ponto, a data e a hora do registro. Depois, não muda mais.",
       "Amostras gravadas antes da versão 2.0.7 ficam com o código antigo, sem a hora (YVA-071126-0136-AG1).",
-      "Com o GPS com precisão pior que 100 m, o app pede conferência; a mais de 200 m do ponto planejado, avisa e oferece marcar o ponto como realocado; fora do raio do ponto, exige a justificativa da distância.",
+      "Com o GPS com precisão pior que 100 m, o app pede conferência; dentro do raio do ponto, só mostra a distância; fora do raio, exige a justificativa da distância e oferece marcar o ponto como realocado.",
       "Sem leitura do GPS, nada do que já está no registro é trocado: entra a coordenada planejada do ponto, com aviso para conferir.",
       "Um registro aceita até 60 amostras. Registro com amostras não pode ser apagado sem antes tirar as amostras.",
       "O diário não substitui relatórios técnicos, laudos ou comunicações formais.",

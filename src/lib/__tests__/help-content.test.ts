@@ -106,6 +106,22 @@ describe("regra do GPS com confirmação", () => {
   });
 });
 
+describe("um só aviso de distância no registro de campo", () => {
+  it("o aviso antigo de 200 m saiu: dentro do raio não há aviso, fora do raio fala o painel do raio", () => {
+    const start = read("src/components/field-diary/collection-start.tsx");
+    const panel = read("src/components/field-diary/point-distance-panel.tsx");
+
+    // O bloco "Início da coleta" não fala mais de distância nem de realocação.
+    expect(start).not.toContain("realocado");
+    expect(start).not.toContain("coordenada planejada deste");
+    // Fora do raio, o painel pede a justificativa e oferece marcar como realocado.
+    expect(panel).toContain("Justificativa da distância");
+    expect(panel).toContain("Marcar como realocado");
+    expect(textOf(diary)).not.toContain("a mais de 200 m do ponto planejado");
+    expect(textOf(diary)).toContain("dentro do raio do ponto, só mostra a distância");
+  });
+});
+
 describe("planilha do Diário de campo por ponto", () => {
   it("a Ajuda explica as abas com os mesmos nomes que a planilha usa", () => {
     const campaigns = helpModules.find((module) => textOf(module).includes("Planilha para o Biolog (.xlsx)"))!;

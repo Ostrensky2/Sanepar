@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, LocateFixed, MapPin, RefreshCw, TriangleAlert } from "lucide-react";
+import { Camera, LocateFixed, MapPin, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { formatDistance } from "@/lib/collection-capture";
 import type { CampaignPlannedPoint } from "@/lib/nearest-point";
@@ -8,7 +8,6 @@ import type { CampaignPlannedPoint } from "@/lib/nearest-point";
 /** O que mostrar depois de uma captura (ver lib/collection-capture e lib/nearest-point). */
 export type CaptureFeedback = {
   notices: string[];
-  farFromPlanned: { distanceM: number } | null;
   needsCoordinateCheck: boolean;
   /**
    * Ponto da campanha mais próximo do celular, quando não é o escolhido. O app só
@@ -32,7 +31,6 @@ export function CollectionStartPanel({
   startedLabel,
   getOverwriteWarning,
   feedback,
-  canMarkRelocated,
   pointPhoto,
   onPointPhoto,
   onStart,
@@ -40,7 +38,6 @@ export function CollectionStartPanel({
   onUseNearest,
   onChooseAnother,
   onKeepPoint,
-  onMarkRelocated,
 }: {
   isLocating: boolean;
   /** "11/11/2026 às 10:32" quando a coleta já foi iniciada neste registro. */
@@ -48,7 +45,6 @@ export function CollectionStartPanel({
   /** Pergunta a fazer quando iniciar de novo troca dados já gravados; vazio = não pergunta. */
   getOverwriteWarning: () => string;
   feedback: CaptureFeedback | null;
-  canMarkRelocated: boolean;
   /** Fotos já ligadas ao registro e o envio em andamento, para o atalho "Foto do ponto". */
   pointPhoto: { count: number; isUploading: boolean; message: string };
   /** A pessoa tirou ou escolheu a foto do ponto: o formulário guarda e envia. */
@@ -61,7 +57,6 @@ export function CollectionStartPanel({
   onChooseAnother: () => void;
   /** A pessoa fica com o ponto que já tinha escolhido. */
   onKeepPoint: () => void;
-  onMarkRelocated: () => void;
 }) {
   const [overwriteWarning, setOverwriteWarning] = useState("");
   const isConfirming = Boolean(overwriteWarning);
@@ -218,27 +213,6 @@ export function CollectionStartPanel({
               {feedback.nearestSuggestion.mode === "confirm" ? "Escolher outro na lista" : "Manter o ponto escolhido"}
             </button>
           </div>
-        </div>
-      ) : null}
-
-      {feedback?.farFromPlanned ? (
-        <div role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
-          <p className="flex items-start gap-2 text-sm font-semibold text-amber-900">
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              O celular está a {formatDistance(feedback.farFromPlanned.distanceM)} da coordenada planejada deste
-              ponto. Se a coleta foi feita em outro lugar, marque o ponto como realocado e escreva o motivo.
-            </span>
-          </p>
-          {canMarkRelocated ? (
-            <button
-              type="button"
-              onClick={onMarkRelocated}
-              className="mt-3 inline-flex min-h-12 items-center justify-center rounded-xl border border-amber-400 bg-white px-4 text-sm font-bold text-amber-900 transition hover:bg-amber-100"
-            >
-              Marcar como realocado
-            </button>
-          ) : null}
         </div>
       ) : null}
     </section>

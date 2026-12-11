@@ -314,7 +314,7 @@ export function addFieldDiaryGuideSheet(workbook: Workbook, options: { withPoint
           ],
           [
             "Volume filtrado R1 a R5 e do branco",
-            "O volume que efetivamente passou pelo filtro em cada réplica, como a equipe registrou no aplicativo. Sempre em mL. Célula com fundo âmbar = a equipe não confirmou o volume no aplicativo (ficou o valor padrão). A coluna \"Volume não conferido em\" lista essas réplicas por escrito.",
+            "O volume que efetivamente passou pelo filtro em cada réplica, como a equipe registrou no aplicativo. Sempre em mL. Célula com fundo âmbar = a equipe não confirmou o volume no aplicativo (ficou o valor padrão). A coluna \"Volume não conferido em\" lista essas réplicas por escrito. Em coleta anterior a esta regra, o aplicativo não sabe se alguém mediu: volume igual ao padrão (250 mL) aparece como não conferido, e volume diferente do padrão aparece como conferido, porque alguém digitou.",
           ],
           [
             "Outras amostras",

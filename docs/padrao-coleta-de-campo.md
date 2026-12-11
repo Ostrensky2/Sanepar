@@ -304,8 +304,10 @@ Regras da captura (em código: `src/lib/collection-capture.ts`):
   tem coordenada, ela fica. Se não tem, entra a coordenada planejada do ponto, marcada
   como `planned`, com aviso para conferir. Sem nenhuma das duas, a pessoa digita.
 - Precisão pior que 100 m pede conferência da coordenada.
-- Se o celular está a mais de 200 m da coordenada planejada do ponto (já descontada
-  a incerteza do GPS), o aplicativo avisa e oferece marcar o ponto como realocado.
+- Dentro do raio do ponto, o aplicativo só mostra a distância até a coordenada
+  planejada. Fora do raio (já descontada a incerteza do GPS), avisa, pede a
+  justificativa e oferece marcar o ponto como realocado (ver "Ponto mais próximo").
+  O aviso antigo de 200 m deixou de existir em dezembro de 2026.
 - Digitar a latitude ou a longitude muda a origem para `manual`.
 - Trocar o ponto de um registro com coordenada `planned` apaga a coordenada, porque
   ela era do ponto anterior. Coordenada do GPS ou digitada não muda.

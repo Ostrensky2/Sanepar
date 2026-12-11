@@ -29,7 +29,6 @@ import {
   buildPositionCapture,
   buildTimeCapture,
   collectionRestartWarning,
-  RELOCATION_WARNING_DISTANCE_M,
   describeCoordinateSource,
   formatCollectionStart,
   formatDistance,
@@ -272,17 +271,14 @@ export function FieldDiaryForm({
     // A distância ao ponto planejado era do ponto (ou da campanha) anterior.
     void refreshPointCheck();
 
-    // O aviso de distância e a sugestão de ponto eram do ponto anterior.
-    setCaptureFeedback((current) =>
-      current ? { ...current, farFromPlanned: null, nearestSuggestion: null } : current,
-    );
+    // A sugestão de ponto era do ponto anterior.
+    setCaptureFeedback((current) => (current ? { ...current, nearestSuggestion: null } : current));
 
     if (cleared) {
       setCaptureFeedback({
         notices: [
           "A coordenada planejada era do ponto anterior e foi apagada. Toque em “Ler o GPS de novo”.",
         ],
-        farFromPlanned: null,
         needsCoordinateCheck: true,
       });
     }
@@ -435,15 +431,11 @@ export function FieldDiaryForm({
 
     applyPlannedPoint(suggestion.point);
 
-    const accuracyM = Number(latestEntryRef.current.gpsAccuracyM) || 0;
-    const isFar = suggestion.distanceM - accuracyM > RELOCATION_WARNING_DISTANCE_M;
-
     setCaptureFeedback({
       notices: [
         `${suggestion.mode === "confirm" ? "Ponto confirmado:" : "Ponto trocado para"} ${suggestion.label}, a ` +
           `${formatDistance(suggestion.distanceM)} do celular.`,
       ],
-      farFromPlanned: isFar ? { distanceM: suggestion.distanceM } : null,
       needsCoordinateCheck: captureFeedback?.needsCoordinateCheck ?? false,
       nearestSuggestion: null,
     });
@@ -482,7 +474,6 @@ export function FieldDiaryForm({
 
     setCaptureFeedback({
       notices: [...startNotices, "Lendo o GPS do celular…"],
-      farFromPlanned: null,
       needsCoordinateCheck: false,
     });
 
@@ -498,7 +489,7 @@ export function FieldDiaryForm({
       return;
     }
 
-    setCaptureFeedback({ notices: ["Lendo o GPS do celular…"], farFromPlanned: null, needsCoordinateCheck: false });
+    setCaptureFeedback({ notices: ["Lendo o GPS do celular…"], needsCoordinateCheck: false });
 
     const position = await capturePosition();
 
@@ -684,7 +675,7 @@ export function FieldDiaryForm({
           }
         }}
       >
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Campanha" required>
             {campaignScope ? (
               <input
@@ -781,7 +772,6 @@ export function FieldDiaryForm({
               startedLabel={formatCollectionStart(entry.collectionStartedAt)}
               getOverwriteWarning={() => collectionRestartWarning(latestEntryRef.current, new Date())}
               feedback={captureFeedback}
-              canMarkRelocated={executionStatus !== "relocated"}
               pointPhoto={{
                 count: (entry.photos ?? []).filter((photo) => photo.url).length,
                 isUploading: uploadingPhotoIds.length > 0,
@@ -793,7 +783,6 @@ export function FieldDiaryForm({
               onUseNearest={acceptNearestSuggestion}
               onChooseAnother={() => dismissNearestSuggestion({ focusList: true })}
               onKeepPoint={() => dismissNearestSuggestion({ focusList: false })}
-              onMarkRelocated={markRelocated}
             />
           </div>
           <div className="md:col-span-2 empty:hidden">
@@ -801,6 +790,7 @@ export function FieldDiaryForm({
               entry={entry}
               executionStatus={executionStatus}
               onChangeReason={(pointDistanceReason) => update({ pointDistanceReason })}
+              onMarkRelocated={markRelocated}
             />
           </div>
           <Field label="Data" required>
@@ -1051,7 +1041,7 @@ export function FieldDiaryForm({
           onChange={(waterVisualConditions) => update({ waterVisualConditions })}
         />
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field label="Condições climáticas">
             <select
               value={entry.weatherConditions ?? ""}
@@ -1082,7 +1072,7 @@ export function FieldDiaryForm({
           </Field>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Field label="Houve ocorrência relevante?">
             <select
               value={entry.hasOccurrence ? "sim" : "nao"}
@@ -1118,7 +1108,7 @@ export function FieldDiaryForm({
         </div>
 
         {entry.hasOccurrence ? (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Field label="Tipo de ocorrência">
               <select
                 value={entry.occurrenceType ?? ""}
