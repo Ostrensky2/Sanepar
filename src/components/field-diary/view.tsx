@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { formatDate } from "@/components/field-diary/helpers";
 import { DetailBlock, Dialog, Info } from "@/components/field-diary/ui";
 import { describeCoordinateSource, formatCollectionStart } from "@/lib/collection-capture";
+import { describePointDistance, pointChoiceLabel, pointDistanceJustification } from "@/lib/point-confirmation";
 import {
   describeReadingDetails,
   findParameter,
@@ -76,6 +77,12 @@ export function FieldDiaryView({
           <Info label="Latitude" value={entry.latitude || "Não informado"} />
           <Info label="Longitude" value={entry.longitude || "Não informado"} />
           {coordinateSourceText ? <Info label="Origem da coordenada" value={coordinateSourceText} /> : null}
+          {describePointDistance(entry) ? (
+            <Info label="Distância ao ponto planejado" value={describePointDistance(entry)} />
+          ) : null}
+          {pointChoiceLabel(entry.pointChoice) ? (
+            <Info label="Ponto definido por" value={pointChoiceLabel(entry.pointChoice)} />
+          ) : null}
           {collectionStartText ? <Info label="Coleta iniciada em" value={collectionStartText} /> : null}
           <Info label="Situação do ponto" value={pointExecutionStatusLabels[effectiveExecutionStatus(entry)]} />
           <Info label="Município" value={entry.municipality} />
@@ -99,6 +106,9 @@ export function FieldDiaryView({
 
         {effectiveExecutionStatus(entry) === "relocated" ? (
           <DetailBlock label="Motivo da realocação" value={entry.relocationReason || "Não informado"} />
+        ) : null}
+        {entry.pointDistanceReason && pointDistanceJustification(entry) === entry.pointDistanceReason ? (
+          <DetailBlock label="Justificativa da distância ao ponto planejado" value={entry.pointDistanceReason} />
         ) : null}
         <DetailBlock label="Atividades realizadas" value={entry.activities.join(", ") || "Não informado"} />
         <DetailBlock label="Condições visuais da água" value={entry.waterVisualConditions.join(", ") || "Não informado"} />

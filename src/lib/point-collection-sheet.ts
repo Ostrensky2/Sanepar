@@ -24,6 +24,13 @@ import {
 } from "@/lib/field-samples";
 import { convertQuantity, getSampleType } from "@/lib/field-standard";
 import { plannedCoordinateFromList, type CampaignPlannedPoint } from "@/lib/nearest-point";
+import {
+  isOutsidePointRadius,
+  normalizePointDistance,
+  normalizeStoredPointRadius,
+  pointChoiceLabel,
+  pointDistanceJustification,
+} from "@/lib/point-confirmation";
 import { pointExecutionStatusLabels } from "@/lib/point-execution-status";
 import { rainLast24hLabel, waterTurbidityLabel } from "@/lib/water-observation";
 
@@ -56,6 +63,10 @@ export const POINT_SHEET_COLUMNS: PointSheetColumn[] = [
   { header: "Latitude planejada", key: "plannedLatitude", width: 13 },
   { header: "Longitude planejada", key: "plannedLongitude", width: 13 },
   { header: "Distância ao ponto planejado (m)", key: "plannedDistanceM", width: 16 },
+  { header: "Raio do ponto (m)", key: "pointRadiusM", width: 12 },
+  { header: "Fora do raio", key: "outsideRadius", width: 10 },
+  { header: "Justificativa da distância", key: "pointDistanceReason", width: 36 },
+  { header: "Ponto definido por", key: "pointChoice", width: 30 },
   { header: "Réplicas de água", key: "waterReplicas", width: 10 },
   ...replicaNumbers.map((n) => ({ header: `Volume filtrado R${n} (mL)`, key: `volumeR${n}`, width: 14 })),
   { header: "Volume filtrado do branco (mL)", key: "volumeBlank", width: 16 },
@@ -114,6 +125,11 @@ function buildRow(
       : null;
   const planned = plannedCoordinateFromList(plannedPoints, entry);
   const source = position ? parseCoordinateSource(entry.coordinateSource) : null;
+  // A distância que o registro guardou (medida quando a equipe definiu o ponto) vale mais
+  // que a calculada agora: a coordenada planejada pode ter mudado depois. Registro de
+  // antes da regra não tem a guardada; aí vai a calculada, sem raio.
+  const storedDistanceM = normalizePointDistance(entry.plannedDistanceM);
+  const storedRadiusM = storedDistanceM === null ? null : normalizeStoredPointRadius(entry.pointRadiusM);
   const occurrence = entry.hasOccurrence
     ? [entry.occurrenceType, entry.occurrenceDescription].map((text) => (text ?? "").trim()).filter(Boolean).join(" - ") || "Sim"
     : "";
@@ -136,7 +152,11 @@ function buildRow(
     plannedLongitude: planned?.longitude ?? null,
     // Coordenada "planejada" é a do próprio ponto (o GPS falhou): não mede distância nenhuma.
     plannedDistanceM:
-      position && planned && source !== "planned" ? Math.round(distanceMeters(position, planned)) : null,
+      storedDistanceM ?? (position && planned && source !== "planned" ? Math.round(distanceMeters(position, planned)) : null),
+    pointRadiusM: storedRadiusM,
+    outsideRadius: storedRadiusM === null ? "" : isOutsidePointRadius(entry) ? "Sim" : "Não",
+    pointDistanceReason: pointDistanceJustification(entry),
+    pointChoice: pointChoiceLabel(entry.pointChoice),
     waterReplicas: samples.filter((sample) => sample.sampleType === "water").length,
     volumeUnchecked: "",
     otherSamples: "",

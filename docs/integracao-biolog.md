@@ -8,6 +8,7 @@ A amostra conta como **importada** quando o Biolog grava a entrada dela e o Yva'
 
 | Arquivo | Papel |
 |---|---|
+| `supabase/migrations/20261211150000_field_point_confirmation.sql` | GPS com confirmação (dezembro de 2026): colunas opcionais `planned_distance_m`, `point_radius_m`, `point_choice` e `point_distance_reason` no registro de campo. O item entregue ao Biolog passa a levar `collection.pointCheck` quando o registro tem a distância. Só acrescenta. Aplicar depois da 20261211120000. |
 | `supabase/migrations/20261211120000_field_replica_volume_condition.sql` | Rastreabilidade por réplica (dezembro de 2026): colunas opcionais `quantity_confirmed`, `filtration_start_time`, `filtration_end_time` e `notes` na amostra; `water_turbidity` e `rain_last_24h` no registro de campo. O item entregue ao Biolog passa a levar esses dados quando preenchidos. Só acrescenta. |
 | `supabase/migrations/20261129150000_field_diary_samples_manual_code.sql` | Coluna opcional `manual_code` na amostra (código manual do frasco) e o campo `manualCode` no item entregue ao Biolog. Só acrescenta. |
 | `supabase/migrations/20261129120000_biolog_sample_handoff.sql` | Esquema `private`: clientes do Biolog (só hash do segredo), situação de cada amostra no destino (`field_sample_handoffs`), histórico de recibos e auditoria. Funções `biolog_*` só para `service_role`. Trava: amostra no Biolog não pode ser apagada. Não altera dado existente nem a conexão do Tape. |
@@ -89,6 +90,8 @@ Regras do item:
   - `sample.notes`: observação da réplica (até 500 caracteres), por exemplo "Filtro entupiu aos 180 mL".
   - `collection.turbidityVisual`: turbidez da água a olho, no ponto: `clara`, `pouco_turva`, `turva` ou `muito_turva`. A turbidez medida com aparelho continua em `parameters` (`turbidity`, NTU).
   - `collection.rainLast24h`: chuva nas últimas 24 horas no ponto: `nao`, `fraca`, `forte` ou `nao_sei`.
+- Campo OPCIONAL da confirmação do ponto (a partir da versão que publicar a migração 20261211150000). Só aparece quando o registro tem a distância medida; registro antigo, importado de planilha ou de ponto sem coordenada planejada sai sem ele, com o mesmo `contentHash`:
+  - `collection.pointCheck`: `{ "plannedDistanceM": 3403, "radiusM": 2000, "outsideRadius": true, "choice": "sugestao_gps", "justification": "Acesso ao ponto planejado fechado" }`. `plannedDistanceM` = metros entre a coordenada registrada e a planejada do ponto; `radiusM` = raio do ponto que valia na hora; `outsideRadius` = coleta fora do raio, já descontada a precisão do GPS; `choice` = `sugestao_gps` (a equipe confirmou a sugestão do GPS) ou `lista` (a equipe escolheu na lista), pode vir `null`; `justification` = texto de quem coletou fora do raio (ou o motivo da realocação), `null` quando não há.
 - `sourceId` é a identidade estável da amostra no Yva'e: use-a como chave externa única, não o código nem a data.
 - `contentHash` = SHA-256 do JSON canônico de `payload` (chaves em ordem, sem espaços). Muda quando qualquer dado do item muda.
 - `previousReceipt` vem preenchido quando a amostra volta depois de um recibo: é uma correção (ou nova tentativa, se foi recusada). Não sobrescreva o que o laboratório já tem sem aceite.

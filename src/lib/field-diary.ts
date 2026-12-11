@@ -21,6 +21,13 @@ import {
   type PointExecutionStatus,
 } from "@/lib/point-execution-status";
 import {
+  cleanPointDistanceReason,
+  normalizePointDistance,
+  normalizeStoredPointRadius,
+  parsePointChoice,
+  type PointChoice,
+} from "@/lib/point-confirmation";
+import {
   parseRainLast24h,
   parseWaterTurbidity,
   type RainLast24h,
@@ -89,6 +96,16 @@ export type FieldDiaryEntry = {
   // Situação do ponto (mesmos códigos do IAGen). "relocated" exige motivo.
   executionStatus?: PointExecutionStatus;
   relocationReason?: string | null;
+  // Confirmação do ponto (ver lib/point-confirmation). Vazios nos registros de antes
+  // da regra, nos importados de planilha e quando o ponto não tem coordenada planejada.
+  // Distância, em metros, entre a coordenada registrada e a planejada do ponto.
+  plannedDistanceM?: number | null;
+  // Raio que valia para o ponto quando a distância foi calculada, em metros.
+  pointRadiusM?: number | null;
+  // Como o ponto foi definido: sugestão do GPS confirmada ou escolha na lista.
+  pointChoice?: PointChoice | null;
+  // Por que a coleta foi registrada fora do raio do ponto.
+  pointDistanceReason?: string | null;
   municipality: string;
   activities: string[];
   waterVisualConditions: string[];
@@ -187,6 +204,10 @@ export function createEmptyFieldDiaryPayload(): FieldDiaryPayload {
     collectionStartedAt: null,
     executionStatus: undefined,
     relocationReason: "",
+    plannedDistanceM: null,
+    pointRadiusM: null,
+    pointChoice: null,
+    pointDistanceReason: "",
     municipality: "",
     activities: [],
     waterVisualConditions: [],
@@ -416,7 +437,7 @@ export const FIELD_DIARY_ENTRY_FIELDS = [
   "id", "campaignId", "campaignName", "campaignDay", "entryDate", "fieldTeamName", "fieldTeamMembers",
   "collectionTime", "locationName", "sia", "samplesReplicasEdna", "zooplanktonId", "latitude", "longitude",
   "coordinateSource", "gpsAccuracyM", "collectionStartedAt", "executionStatus", "relocationReason", "municipality", "activities", "waterVisualConditions",
-  "waterTurbidity", "rainLast24h", "hasOccurrence",
+  "waterTurbidity", "rainLast24h", "plannedDistanceM", "pointRadiusM", "pointChoice", "pointDistanceReason", "hasOccurrence",
   "occurrenceType", "occurrenceDescription", "requiresFollowUp", "followUpNotes", "weatherConditions",
   "pointAccessibility", "dailySummary", "status", "createdBy", "createdByName", "createdAt", "updatedAt", "photos",
   "governanceStatus", "collectionOrder", "missingInImport",
@@ -461,6 +482,10 @@ export function fieldDiaryEntryToPayload(
     collectionStartedAt: entry.collectionStartedAt ?? null,
     executionStatus: entry.executionStatus,
     relocationReason: entry.relocationReason ?? "",
+    plannedDistanceM: entry.plannedDistanceM ?? null,
+    pointRadiusM: entry.pointRadiusM ?? null,
+    pointChoice: entry.pointChoice ?? null,
+    pointDistanceReason: entry.pointDistanceReason ?? "",
     municipality: entry.municipality,
     activities: entry.activities,
     waterVisualConditions: entry.waterVisualConditions,
@@ -551,6 +576,8 @@ export function normalizeFieldDiaryEntry(value: unknown): FieldDiaryEntry | null
   const longitude = coordinateToText(candidate.longitude);
   // A origem só faz sentido com a coordenada preenchida; a precisão, só com GPS.
   const coordinateSource = latitude && longitude ? parseCoordinateSource(candidate.coordinateSource) : null;
+  // A distância ao ponto planejado só existe com a coordenada preenchida.
+  const plannedDistanceM = latitude && longitude ? normalizePointDistance(candidate.plannedDistanceM) : null;
 
   return {
     id: String(candidate.id),
@@ -574,6 +601,10 @@ export function normalizeFieldDiaryEntry(value: unknown): FieldDiaryEntry | null
     relocationReason: executionStatus === "relocated" && candidate.relocationReason
       ? String(candidate.relocationReason).trim()
       : "",
+    plannedDistanceM,
+    pointRadiusM: plannedDistanceM === null ? null : normalizeStoredPointRadius(candidate.pointRadiusM),
+    pointChoice: parsePointChoice(candidate.pointChoice),
+    pointDistanceReason: cleanPointDistanceReason(candidate.pointDistanceReason),
     municipality,
     activities,
     waterVisualConditions: canonicalVocabularyList("waterVisualConditions", candidate.waterVisualConditions),
@@ -671,6 +702,11 @@ function mergeFieldDiaryEntries(base: FieldDiaryEntry, incoming: FieldDiaryEntry
     longitude: preferred.longitude || fallback.longitude,
     coordinateSource: coordinateOwner.coordinateSource ?? null,
     gpsAccuracyM: coordinateOwner.gpsAccuracyM ?? null,
+    // A distância ao ponto planejado e o raio acompanham a coordenada de que foram medidos.
+    plannedDistanceM: coordinateOwner.plannedDistanceM ?? null,
+    pointRadiusM: coordinateOwner.pointRadiusM ?? null,
+    pointChoice: preferred.pointChoice ?? fallback.pointChoice ?? null,
+    pointDistanceReason: preferred.pointDistanceReason || fallback.pointDistanceReason || "",
     collectionStartedAt: preferred.collectionStartedAt || fallback.collectionStartedAt || null,
     municipality: preferred.municipality || fallback.municipality,
     activities: preferred.activities.length ? preferred.activities : fallback.activities,

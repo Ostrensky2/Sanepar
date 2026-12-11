@@ -326,7 +326,15 @@ export function addFieldDiaryGuideSheet(workbook: Workbook, options: { withPoint
           ],
           [
             "Distância ao ponto planejado (m)",
-            "Distância entre a coordenada registrada no campo e a coordenada planejada do ponto na planilha da campanha. Em branco quando falta uma das duas, quando a coordenada do registro é a própria planejada (o GPS não respondeu), ou quando quem exportou não tem permissão para ver as coordenadas planejadas.",
+            "Distância entre a coordenada registrada no campo e a coordenada planejada do ponto. É a que o aplicativo gravou quando a equipe definiu o ponto; nos registros anteriores a essa regra, é calculada na hora de exportar e pode ficar em branco (falta uma das coordenadas, a coordenada do registro é a própria planejada, ou quem exportou não tem permissão para ver as planejadas).",
+          ],
+          [
+            "Raio do ponto e Fora do raio",
+            "Cada ponto tem um raio (2 km por padrão; a campanha pode definir outro para um ponto). Coleta registrada fora do raio só é salva com a justificativa, que vai na coluna \"Justificativa da distância\". Em branco nos registros anteriores à regra.",
+          ],
+          [
+            "Ponto definido por",
+            "Como a equipe definiu o ponto do registro: confirmando a sugestão do GPS ou escolhendo na lista. O aplicativo nunca troca o ponto sozinho.",
           ],
           [
             "Turbidez (NTU)",

@@ -10,8 +10,17 @@ export type CaptureFeedback = {
   notices: string[];
   farFromPlanned: { distanceM: number } | null;
   needsCoordinateCheck: boolean;
-  /** Ponto da campanha mais próximo do celular, quando não é o escolhido. */
-  nearestSuggestion?: { point: CampaignPlannedPoint; label: string; distanceM: number } | null;
+  /**
+   * Ponto da campanha mais próximo do celular, quando não é o escolhido. O app só
+   * sugere: "confirm" = o registro ainda não tem ponto e a pessoa confirma este;
+   * "switch" = o registro já tem ponto e a pessoa decide se troca.
+   */
+  nearestSuggestion?: {
+    point: CampaignPlannedPoint;
+    label: string;
+    distanceM: number;
+    mode: "confirm" | "switch";
+  } | null;
 };
 
 /**
@@ -27,6 +36,8 @@ export function CollectionStartPanel({
   onStart,
   onReadPosition,
   onUseNearest,
+  onChooseAnother,
+  onKeepPoint,
   onMarkRelocated,
 }: {
   isLocating: boolean;
@@ -38,8 +49,12 @@ export function CollectionStartPanel({
   canMarkRelocated: boolean;
   onStart: () => void;
   onReadPosition: () => void;
-  /** Troca o ponto do registro pelo mais próximo do celular. */
+  /** A pessoa aceitou a sugestão: o ponto mais próximo do celular entra no registro. */
   onUseNearest: () => void;
+  /** A pessoa prefere escolher o ponto na lista. */
+  onChooseAnother: () => void;
+  /** A pessoa fica com o ponto que já tinha escolhido. */
+  onKeepPoint: () => void;
   onMarkRelocated: () => void;
 }) {
   const [overwriteWarning, setOverwriteWarning] = useState("");
@@ -70,7 +85,7 @@ export function CollectionStartPanel({
           <p className="mt-1 text-sm text-[var(--ink-soft)]">
             {startedLabel
               ? `Coleta iniciada em ${startedLabel}.`
-              : "Toque ao chegar no ponto. O aplicativo grava a hora, a data e a posição do celular e escolhe o ponto da campanha mais próximo."}
+              : "Toque ao chegar no ponto. O aplicativo grava a hora, a data e a posição do celular e sugere o ponto da campanha mais próximo para você confirmar."}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -140,16 +155,26 @@ export function CollectionStartPanel({
             <span>
               O ponto da campanha mais próximo do celular é {feedback.nearestSuggestion.label}, a{" "}
               {formatDistance(feedback.nearestSuggestion.distanceM)}.
+              {feedback.nearestSuggestion.mode === "confirm" ? " É este o ponto da coleta?" : ""}
             </span>
           </p>
-          <button
-            type="button"
-            onClick={onUseNearest}
-            className="mt-3 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--brand-navy-strong)] px-4 text-sm font-bold text-white transition hover:bg-[var(--brand-navy)]"
-          >
-            <MapPin className="h-4 w-4" aria-hidden="true" />
-            Usar este ponto
-          </button>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={onUseNearest}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--brand-navy-strong)] px-4 text-sm font-bold text-white transition hover:bg-[var(--brand-navy)]"
+            >
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+              {feedback.nearestSuggestion.mode === "confirm" ? "Confirmar este ponto" : "Usar este ponto"}
+            </button>
+            <button
+              type="button"
+              onClick={feedback.nearestSuggestion.mode === "confirm" ? onChooseAnother : onKeepPoint}
+              className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--line-strong)] bg-white px-4 text-sm font-bold text-[var(--brand-navy-strong)] transition hover:bg-[var(--surface-muted)]"
+            >
+              {feedback.nearestSuggestion.mode === "confirm" ? "Escolher outro na lista" : "Manter o ponto escolhido"}
+            </button>
+          </div>
         </div>
       ) : null}
 

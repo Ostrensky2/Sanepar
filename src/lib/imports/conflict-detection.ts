@@ -52,6 +52,11 @@ const HISTORY_FIELDS: Array<keyof FieldDiaryEntry> = [
   "coordinateSource",
   "waterTurbidity",
   "rainLast24h",
+  // Confirmação do ponto (distância ao ponto planejado, raio, como foi definido, justificativa).
+  "plannedDistanceM",
+  "pointRadiusM",
+  "pointChoice",
+  "pointDistanceReason",
 ];
 
 export function classifyFieldDiaryImport(

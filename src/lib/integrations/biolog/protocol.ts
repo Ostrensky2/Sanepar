@@ -1,4 +1,5 @@
 import { digest } from "../tape/canonical";
+import { isOutsidePointRadius, pointDistanceJustification } from "@/lib/point-confirmation";
 
 /**
  * Contrato "yvae-biolog/1": como cada amostra de campo do Yva'e chega ao Biolog.
@@ -123,6 +124,22 @@ export type SamplePayload = {
     turbidityVisual?: string;
     /** Chuva nas últimas 24 horas no ponto: nao, fraca, forte ou nao_sei. Ausente = não anotada. */
     rainLast24h?: string;
+    /**
+     * Confirmação do ponto. Ausente = o registro não tem a distância (anterior à regra,
+     * importado de planilha ou ponto sem coordenada planejada).
+     */
+    pointCheck?: {
+      /** Distância, em metros, entre a coordenada registrada e a planejada do ponto. */
+      plannedDistanceM: number;
+      /** Raio do ponto, em metros, que valia quando a distância foi medida. */
+      radiusM: number | null;
+      /** true = a coleta foi registrada fora do raio (já descontada a precisão do GPS). */
+      outsideRadius: boolean;
+      /** Como o ponto foi definido: sugestao_gps ou lista. */
+      choice: string | null;
+      /** Justificativa de quem coletou fora do raio. */
+      justification: string | null;
+    };
   };
   /** Parâmetros ambientais medidos no ponto (todas as profundidades). */
   parameters: Array<{
@@ -169,6 +186,15 @@ export function buildPayload(row: SourceRow): SamplePayload {
   const notes = text(s.notes);
   const turbidityVisual = text(e.water_turbidity);
   const rainLast24h = text(e.rain_last_24h);
+  const plannedDistanceM = number(e.planned_distance_m);
+  const pointCheckEntry = {
+    plannedDistanceM,
+    pointRadiusM: number(e.point_radius_m),
+    gpsAccuracyM: number(e.gps_accuracy_m),
+    pointDistanceReason: text(e.point_distance_reason),
+    executionStatus: text(e.execution_status),
+    relocationReason: text(e.relocation_reason),
+  };
   return {
     sample: {
       code: String(s.sample_code),
@@ -217,6 +243,17 @@ export function buildPayload(row: SourceRow): SamplePayload {
       },
       ...(turbidityVisual ? { turbidityVisual } : {}),
       ...(rainLast24h ? { rainLast24h } : {}),
+      ...(plannedDistanceM !== null
+        ? {
+            pointCheck: {
+              plannedDistanceM,
+              radiusM: pointCheckEntry.pointRadiusM,
+              outsideRadius: isOutsidePointRadius(pointCheckEntry),
+              choice: text(e.point_choice),
+              justification: pointDistanceJustification(pointCheckEntry) || null,
+            },
+          }
+        : {}),
     },
     parameters: rows(row.readings).map((reading) => ({
       parameterId: String(reading.parameter_id),

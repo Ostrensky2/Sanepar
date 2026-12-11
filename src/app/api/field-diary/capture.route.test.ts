@@ -296,3 +296,140 @@ describe("API do Diário de campo: turbidez visual e chuva nas últimas 24 horas
     expect(mocks.upserts[2]).toMatchObject({ collection_time: "09:03" });
   });
 });
+
+describe("API do Diário de campo: confirmação do ponto (distância, raio e justificativa)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.previousRow = null;
+    mocks.sameDayRows = [];
+    mocks.upserts = [];
+    mocks.upsertErrors = [];
+    mocks.auth.mockResolvedValue({ ok: true, session: { name: "Teste" } });
+  });
+
+  const inside = { coordinateSource: "gps", gpsAccuracyM: 8, plannedDistanceM: 320, pointRadiusM: 2000, pointChoice: "sugestao_gps", pointDistanceReason: "" };
+  const outside = { coordinateSource: "gps", gpsAccuracyM: 8, plannedDistanceM: 3400, pointRadiusM: 2000, pointChoice: "lista" };
+
+  it("grava a distância, o raio e como o ponto foi definido, e devolve igual", async () => {
+    const response = await PUT(request(entry(inside)));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0]).toMatchObject({
+      planned_distance_m: 320,
+      point_radius_m: 2000,
+      point_choice: "sugestao_gps",
+      point_distance_reason: null,
+      // A posição real e a precisão do GPS continuam no registro.
+      latitude: -25.4284,
+      longitude: -49.2733,
+      coordinate_source: "gps",
+      gps_accuracy_m: 8,
+    });
+    expect((await response.json()).entry).toMatchObject({
+      plannedDistanceM: 320,
+      pointRadiusM: 2000,
+      pointChoice: "sugestao_gps",
+      pointDistanceReason: "",
+    });
+  });
+
+  it("coleta fora do raio sem justificativa é recusada, com a mensagem em português", async () => {
+    const response = await PUT(request(entry({ ...outside, pointDistanceReason: "" })));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("fora do raio de 2,0 km");
+    expect(mocks.upserts).toHaveLength(0);
+  });
+
+  it("coleta fora do raio com justificativa é gravada com ela", async () => {
+    const response = await PUT(request(entry({ ...outside, pointDistanceReason: "  Acesso ao ponto planejado fechado " })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0]).toMatchObject({
+      planned_distance_m: 3400,
+      point_radius_m: 2000,
+      point_choice: "lista",
+      point_distance_reason: "Acesso ao ponto planejado fechado",
+    });
+  });
+
+  it("em ponto realocado, o motivo da realocação vale como justificativa", async () => {
+    const response = await PUT(
+      request(entry({ ...outside, pointDistanceReason: "", executionStatus: "relocated", relocationReason: "Ponte interditada" })),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0]).toMatchObject({ planned_distance_m: 3400, point_distance_reason: null, relocation_reason: "Ponte interditada" });
+  });
+
+  it("a incerteza do GPS conta a favor: dentro da margem, não pede justificativa", async () => {
+    const response = await PUT(request(entry({ ...outside, plannedDistanceM: 2100, gpsAccuracyM: 150, pointDistanceReason: "" })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0]).toMatchObject({ planned_distance_m: 2100, point_distance_reason: null });
+  });
+
+  it("justificativa que sobrou num registro dentro do raio não é gravada; valores fora do formato também não", async () => {
+    await PUT(request(entry({ ...inside, pointDistanceReason: "sobrou" })));
+    await PUT(request(entry({ coordinateSource: "gps", plannedDistanceM: -5, pointRadiusM: 10, pointChoice: "automatico", pointDistanceReason: "" })));
+
+    expect(mocks.upserts[0]).toMatchObject({ planned_distance_m: 320, point_distance_reason: null });
+    expect(mocks.upserts[1]).toMatchObject({ planned_distance_m: null, point_radius_m: null, point_choice: null, point_distance_reason: null });
+  });
+
+  it("aparelho com a versão anterior, sem mexer no ponto nem na coordenada, não apaga o que está gravado", async () => {
+    mocks.previousRow = storedRow({ planned_distance_m: 3400, point_radius_m: 2000, point_choice: "lista", point_distance_reason: "Acesso fechado" });
+
+    const response = await PUT(request(entry({ coordinateSource: "gps", dailySummary: "Resumo corrigido." })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0].daily_summary).toBe("Resumo corrigido.");
+    for (const column of ["planned_distance_m", "point_radius_m", "point_choice", "point_distance_reason"]) {
+      expect(column in mocks.upserts[0], column).toBe(false);
+    }
+  });
+
+  it("aparelho com a versão anterior que troca a coordenada ou o ponto apaga a distância, que era de outro lugar", async () => {
+    mocks.previousRow = storedRow({ planned_distance_m: 320, point_radius_m: 2000, point_choice: "sugestao_gps" });
+
+    await PUT(request(entry({ coordinateSource: "manual", latitude: "-25.500000" })));
+    await PUT(request(entry({ coordinateSource: "gps", sia: "SIA-0999", locationName: "Rio Grande" })));
+
+    for (const upsert of mocks.upserts) {
+      expect(upsert).toMatchObject({ planned_distance_m: null, point_radius_m: null, point_choice: null, point_distance_reason: null });
+    }
+  });
+
+  it("aparelho com a versão anterior nunca é barrado pela regra do raio", async () => {
+    mocks.previousRow = storedRow({ planned_distance_m: 3400, point_radius_m: 2000, point_choice: "lista", point_distance_reason: "Acesso fechado" });
+
+    const response = await PUT(request(entry({ coordinateSource: "gps", status: "Revisado" })));
+
+    expect(response.status).toBe(200);
+  });
+
+  it("banco ainda sem as colunas: o registro é gravado mesmo assim, sem elas", async () => {
+    mocks.upsertErrors = [
+      { code: "PGRST204", message: "Could not find the 'planned_distance_m' column of 'field_diary_entries' in the schema cache" },
+    ];
+
+    const response = await PUT(request(entry({ ...inside, waterTurbidity: "turva" })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts).toHaveLength(2);
+    for (const column of ["planned_distance_m", "point_radius_m", "point_choice", "point_distance_reason"]) {
+      expect(column in mocks.upserts[1], column).toBe(false);
+    }
+    // O que o banco já aceita continua indo.
+    expect(mocks.upserts[1]).toMatchObject({ coordinate_source: "gps", water_turbidity: "turva", collection_time: "09:03" });
+  });
+
+  it("registro novo para ponto e dia que já existem leva a distância da coordenada que chegou", async () => {
+    mocks.sameDayRows = [storedRow({ latitude: null, longitude: null, coordinate_source: null, gps_accuracy_m: null, governance_status: "importado" })];
+
+    const response = await POST(request(entry({ ...inside, id: "7a1f8d1e-2b7a-4a43-9a51-0d6c1f0f5a22" }), "POST"));
+
+    expect(response.status).toBeLessThan(300);
+    expect(mocks.upserts[0]).toMatchObject({ id: ID, planned_distance_m: 320, point_radius_m: 2000, point_choice: "sugestao_gps" });
+  });
+});

@@ -1,4 +1,4 @@
-# Adendo YVAE-CAMPO-004: rastreabilidade por réplica (volume conferido, filtração, condição da água)
+# Adendo YVAE-CAMPO-004: rastreabilidade por réplica (volume conferido, filtração, condição da água, confirmação do ponto)
 
 Data: 11/12/2026. Origem: projeto Yva'e (Sanepar), a pedido do Antonio depois da reunião de 11/12/2026 sobre rastreabilidade entre campo, laboratório e dados.
 
@@ -10,7 +10,7 @@ O laboratório quer relacionar, réplica por réplica, o volume filtrado, o temp
 
 ## O que muda no item (contrato `yvae-biolog/1`, mesmo nome, mesma versão de hash)
 
-Cinco campos OPCIONAIS. Cada um só aparece quando a equipe preencheu. Item sem eles sai exatamente como saía, com o mesmo `contentHash`: nenhuma amostra já importada volta para a fila por causa desta mudança.
+Cinco campos OPCIONAIS da réplica e da condição da água, mais um da confirmação do ponto (seção própria, abaixo). Cada um só aparece quando a equipe preencheu. Item sem eles sai exatamente como saía, com o mesmo `contentHash`: nenhuma amostra já importada volta para a fila por causa desta mudança.
 
 Dentro de `payload.sample`:
 
@@ -39,6 +39,30 @@ Dentro de `payload.collection`:
 
 A turbidez medida com turbidímetro não muda: continua em `parameters`, parâmetro `turbidity` (NTU), `biologColumn: "Turbidez"`.
 
+## Confirmação do ponto (sexto campo opcional)
+
+No Yva'e, o GPS passa a só sugerir o ponto da campanha mais próximo: a pessoa confirma ou escolhe outro na lista, e coleta fora do raio do ponto (2.000 m por padrão, com exceção por ponto) só é salva com justificativa. O item leva o resultado dessa conferência dentro de `payload.collection`:
+
+```json
+"pointCheck": {
+  "plannedDistanceM": 3403,
+  "radiusM": 2000,
+  "outsideRadius": true,
+  "choice": "sugestao_gps",
+  "justification": "Acesso ao ponto planejado fechado; coleta na ponte mais próxima"
+}
+```
+
+| Campo | Valores | Significado |
+|---|---|---|
+| `pointCheck.plannedDistanceM` | inteiro, em metros | Distância entre a coordenada registrada (`collection.latitude` / `longitude`) e a coordenada planejada do ponto. |
+| `pointCheck.radiusM` | inteiro, em metros, ou `null` | Raio do ponto que valia quando a distância foi medida. |
+| `pointCheck.outsideRadius` | `true` ou `false` | `true`: a coleta foi registrada fora do raio, já descontada a precisão do GPS. |
+| `pointCheck.choice` | `sugestao_gps`, `lista` ou `null` | Como o ponto foi definido: a equipe confirmou a sugestão do GPS, ou escolheu na lista. |
+| `pointCheck.justification` | texto, até 500 caracteres, ou `null` | Justificativa de quem coletou fora do raio (ou o motivo da realocação, quando o ponto foi marcado como realocado). |
+
+O objeto só vem quando o registro tem a distância medida. Registro anterior à regra, importado de planilha, de ponto sem coordenada planejada ou com coordenada copiada do planejamento sai sem `pointCheck`, com o mesmo `contentHash` de antes.
+
 ## Regras para o Biolog
 
 1. Trate a ausência de qualquer um desses campos como "não informado". Não invente `false` nem texto vazio.
@@ -48,11 +72,14 @@ A turbidez medida com turbidímetro não muda: continua em `parameters`, parâme
 5. Quando a equipe conferir um volume, anotar a filtração ou marcar a turbidez depois do recibo, a amostra volta para a fila com `previousReceipt` preenchido, como qualquer correção. Marcar a turbidez ou a chuva de um ponto faz voltar todas as amostras daquele ponto. Isso é esperado: atualize os metadados e devolva novo recibo, sem criar amostra nova.
 6. Na planilha de exportação (caminho antigo), esses dados vão em `Observações`: `Volume conferido` ou `Volume não conferido`, `Filtração: 09:12 a 09:31 (19 min)`, `Observação da réplica: …`, `Turbidez visual: Muito turva`, `Chuva nas últimas 24 h: Chuva forte`. `Volume Filtrado (mL)` continua com o volume.
 
+7. `pointCheck` é metadado da coleta: guarde e mostre na ficha da coleta. Quando `outsideRadius` vier `true`, mostre a distância e a justificativa para quem confere. A conferência de duplicata do Biolog (mesma data a menos de 200 m, mesmo SIA) continua valendo como está: `pointCheck` não substitui nenhuma guarda. Ausente = não informado.
+
 ## Critérios de aceite adicionais
 
 10. Um item com os cinco campos é importado e os cinco aparecem na amostra no Biolog.
 11. Um item sem nenhum deles é importado como hoje, e o hash conferido é o mesmo de antes.
 12. Uma amostra já importada que volta com `quantityConfirmed: true` é tratada como correção (mesma amostra, metadado atualizado), não como duplicata.
+13. Um item com `pointCheck.outsideRadius: true` é importado e a distância, o raio e a justificativa aparecem na coleta no Biolog. Um item sem `pointCheck` é importado como hoje.
 
 ## O que NÃO muda
 
