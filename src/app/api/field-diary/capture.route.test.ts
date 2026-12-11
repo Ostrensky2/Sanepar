@@ -229,3 +229,70 @@ describe("API do Diário de campo: captura automática", () => {
     });
   });
 });
+
+describe("API do Diário de campo: turbidez visual e chuva nas últimas 24 horas", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.previousRow = null;
+    mocks.sameDayRows = [];
+    mocks.upserts = [];
+    mocks.upsertErrors = [];
+    mocks.auth.mockResolvedValue({ ok: true, session: { name: "Teste" } });
+  });
+
+  it("grava o que a equipe marcou e devolve igual", async () => {
+    const response = await PUT(request(entry({ coordinateSource: "gps", waterTurbidity: "muito_turva", rainLast24h: "forte" })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts[0]).toMatchObject({ water_turbidity: "muito_turva", rain_last_24h: "forte" });
+    expect((await response.json()).entry).toMatchObject({ waterTurbidity: "muito_turva", rainLast24h: "forte" });
+  });
+
+  it("resposta desmarcada no app limpa a coluna; valor fora da lista não é gravado", async () => {
+    await PUT(request(entry({ coordinateSource: "gps", waterTurbidity: "", rainLast24h: "" })));
+    await PUT(request(entry({ coordinateSource: "gps", waterTurbidity: "barrenta", rainLast24h: "sim" })));
+
+    expect(mocks.upserts[0]).toMatchObject({ water_turbidity: null, rain_last_24h: null });
+    expect(mocks.upserts[1]).toMatchObject({ water_turbidity: null, rain_last_24h: null });
+  });
+
+  it("aparelho com a versão anterior, que não manda os campos, não apaga o que está gravado", async () => {
+    mocks.previousRow = storedRow({ water_turbidity: "turva", rain_last_24h: "fraca" });
+
+    await PUT(request(entry({ coordinateSource: "gps", dailySummary: "Resumo corrigido." })));
+
+    expect(mocks.upserts[0].daily_summary).toBe("Resumo corrigido.");
+    expect("water_turbidity" in mocks.upserts[0]).toBe(false);
+    expect("rain_last_24h" in mocks.upserts[0]).toBe(false);
+  });
+
+  it("banco ainda sem as colunas: o registro é gravado mesmo assim, sem elas", async () => {
+    mocks.upsertErrors = [
+      { code: "PGRST204", message: "Could not find the 'rain_last_24h' column of 'field_diary_entries' in the schema cache" },
+    ];
+
+    const response = await PUT(request(entry({ coordinateSource: "gps", waterTurbidity: "turva", rainLast24h: "nao" })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts).toHaveLength(2);
+    expect("water_turbidity" in mocks.upserts[1]).toBe(false);
+    expect("rain_last_24h" in mocks.upserts[1]).toBe(false);
+    // O que o banco já aceita continua indo.
+    expect(mocks.upserts[1]).toMatchObject({ coordinate_source: "gps", collection_time: "09:03" });
+  });
+
+  it("banco sem as colunas de captura e sem as da água: tira um grupo de cada vez e grava", async () => {
+    mocks.upsertErrors = [
+      { code: "PGRST204", message: "Could not find the 'coordinate_source' column of 'field_diary_entries'" },
+      { code: "PGRST204", message: "Could not find the 'water_turbidity' column of 'field_diary_entries'" },
+    ];
+
+    const response = await PUT(request(entry({ coordinateSource: "gps", waterTurbidity: "turva" })));
+
+    expect(response.status).toBe(200);
+    expect(mocks.upserts).toHaveLength(3);
+    expect("coordinate_source" in mocks.upserts[2]).toBe(false);
+    expect("water_turbidity" in mocks.upserts[2]).toBe(false);
+    expect(mocks.upserts[2]).toMatchObject({ collection_time: "09:03" });
+  });
+});

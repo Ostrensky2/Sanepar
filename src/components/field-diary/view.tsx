@@ -17,6 +17,7 @@ import { fetchEntryReadings } from "@/lib/field-parameters-client";
 import {
   biologStatusGuidance,
   biologStatusLabel,
+  describeFiltration,
   describeSampleCounts,
   describeSampleDetails,
   exportedDateLabel,
@@ -27,6 +28,7 @@ import { getSampleType } from "@/lib/field-standard";
 import { effectiveExecutionStatus, type FieldDiaryEntry } from "@/lib/field-diary";
 import { isDevicePhotoUrl } from "@/lib/field-photo-upload";
 import { pointExecutionStatusLabels } from "@/lib/point-execution-status";
+import { rainLast24hLabel, waterTurbidityLabel } from "@/lib/water-observation";
 
 const governanceLabels: Record<string, string> = {
   importado: "Preliminar (importado)",
@@ -100,6 +102,10 @@ export function FieldDiaryView({
         ) : null}
         <DetailBlock label="Atividades realizadas" value={entry.activities.join(", ") || "Não informado"} />
         <DetailBlock label="Condições visuais da água" value={entry.waterVisualConditions.join(", ") || "Não informado"} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <DetailBlock label="Turbidez visual da água" value={waterTurbidityLabel(entry.waterTurbidity) || "Não informado"} />
+          <DetailBlock label="Chuva nas últimas 24 horas" value={rainLast24hLabel(entry.rainLast24h) || "Não informado"} />
+        </div>
         {entry.hasOccurrence ? (
           <>
             <DetailBlock label="Tipo de ocorrência" value={entry.occurrenceType || "Não informado"} />
@@ -230,6 +236,10 @@ function SamplesSection({ entryId }: { entryId: string }) {
                 <p className="mt-1 text-xs text-slate-700">
                   {describeSampleDetails(sample) || "Sem detalhes informados."}
                 </p>
+                {describeFiltration(sample) ? (
+                  <p className="mt-1 text-xs text-slate-700">Filtração: {describeFiltration(sample)}</p>
+                ) : null}
+                {sample.notes ? <p className="mt-1 text-xs text-slate-700">Observação: {sample.notes}</p> : null}
                 {sample.biolog ? (
                   <p
                     className={`mt-1 text-xs font-semibold ${sample.biolog.state === "recusada" ? "text-[var(--brand-danger)]" : sample.biolog.state === "em_conferencia" ? "text-amber-900" : "text-[var(--brand-navy-strong)]"}`}

@@ -20,6 +20,12 @@ import {
   parsePointExecutionStatus,
   type PointExecutionStatus,
 } from "@/lib/point-execution-status";
+import {
+  parseRainLast24h,
+  parseWaterTurbidity,
+  type RainLast24h,
+  type WaterTurbidity,
+} from "@/lib/water-observation";
 
 /** Situação gravada no registro ou, sem ela, a inferida pelos dados de campo. */
 export function effectiveExecutionStatus(
@@ -86,6 +92,11 @@ export type FieldDiaryEntry = {
   municipality: string;
   activities: string[];
   waterVisualConditions: string[];
+  // Turbidez visual da água no ponto, numa escala de quatro níveis (ver lib/water-observation).
+  // Vazio = não anotada (registros de antes da regra e importados de planilha).
+  waterTurbidity?: WaterTurbidity | "";
+  // Choveu nas últimas 24 horas antes da coleta? Vazio = não anotado.
+  rainLast24h?: RainLast24h | "";
   hasOccurrence: boolean;
   occurrenceType?: string | null;
   occurrenceDescription?: string | null;
@@ -179,6 +190,8 @@ export function createEmptyFieldDiaryPayload(): FieldDiaryPayload {
     municipality: "",
     activities: [],
     waterVisualConditions: [],
+    waterTurbidity: "",
+    rainLast24h: "",
     hasOccurrence: false,
     occurrenceType: "",
     occurrenceDescription: "",
@@ -402,7 +415,8 @@ export async function saveFieldDiaryEntry(payload: FieldDiaryPayload) {
 const FIELD_DIARY_ENTRY_FIELDS = [
   "id", "campaignId", "campaignName", "campaignDay", "entryDate", "fieldTeamName", "fieldTeamMembers",
   "collectionTime", "locationName", "sia", "samplesReplicasEdna", "zooplanktonId", "latitude", "longitude",
-  "coordinateSource", "gpsAccuracyM", "collectionStartedAt", "executionStatus", "relocationReason", "municipality", "activities", "waterVisualConditions", "hasOccurrence",
+  "coordinateSource", "gpsAccuracyM", "collectionStartedAt", "executionStatus", "relocationReason", "municipality", "activities", "waterVisualConditions",
+  "waterTurbidity", "rainLast24h", "hasOccurrence",
   "occurrenceType", "occurrenceDescription", "requiresFollowUp", "followUpNotes", "weatherConditions",
   "pointAccessibility", "dailySummary", "status", "createdBy", "createdByName", "createdAt", "updatedAt", "photos",
   "governanceStatus", "collectionOrder", "missingInImport",
@@ -504,6 +518,8 @@ export function normalizeFieldDiaryEntry(value: unknown): FieldDiaryEntry | null
     municipality,
     activities,
     waterVisualConditions: canonicalVocabularyList("waterVisualConditions", candidate.waterVisualConditions),
+    waterTurbidity: parseWaterTurbidity(candidate.waterTurbidity) ?? "",
+    rainLast24h: parseRainLast24h(candidate.rainLast24h) ?? "",
     hasOccurrence: Boolean(candidate.hasOccurrence),
     occurrenceType: candidate.occurrenceType ? canonicalOccurrenceType(candidate.occurrenceType) : "",
     occurrenceDescription: candidate.occurrenceDescription ? String(candidate.occurrenceDescription) : "",
@@ -602,6 +618,8 @@ function mergeFieldDiaryEntries(base: FieldDiaryEntry, incoming: FieldDiaryEntry
     waterVisualConditions: preferred.waterVisualConditions.length
       ? preferred.waterVisualConditions
       : fallback.waterVisualConditions,
+    waterTurbidity: preferred.waterTurbidity || fallback.waterTurbidity || "",
+    rainLast24h: preferred.rainLast24h || fallback.rainLast24h || "",
     hasOccurrence: preferred.hasOccurrence || fallback.hasOccurrence,
     occurrenceType: preferred.occurrenceType || fallback.occurrenceType,
     occurrenceDescription: preferred.occurrenceDescription || fallback.occurrenceDescription,

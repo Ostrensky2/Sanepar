@@ -69,6 +69,19 @@ export const teamRules: TeamRule[] = [
     modules: ["Diário de campo", "Campanhas e resultados"],
   },
   {
+    title: "Confira o volume de cada réplica e marque a filtração",
+    summary:
+      "O laboratório usa o volume filtrado, o tempo de filtração e a turbidez de cada réplica para entender por que uma amostra não amplifica. Por isso o volume é conferido réplica por réplica: o que ninguém conferiu fica gravado, mas sai marcado como “não conferido” na tela e nas planilhas.",
+    steps: [
+      "Cada amostra já vem com o volume do padrão (250 mL para água e branco). Filtrou isso mesmo? Toque em “Confirmar 250 mL” no cartão da réplica. Filtrou outro volume (o filtro entupiu, por exemplo)? Digite o volume que passou: quem digita já está conferindo.",
+      "Em “Filtração”, toque em “Começou” quando a réplica começar a ser filtrada e em “Terminou” quando acabar. O app grava a hora do celular e mostra quantos minutos levou. Se esqueceu de tocar, toque depois e corrija a hora no campo.",
+      "Em “Condição da água no ponto”, marque como a água está a olho (Clara, Pouco turva, Turva ou Muito turva) e se choveu nas últimas 24 horas. Vale para o ponto todo. Com turbidímetro, anote também a Turbidez (NTU) em “Parâmetros medidos”.",
+      "Aconteceu algo com uma réplica (filtro entupiu, trocou de filtro, derramou)? Toque em “Editar” na amostra e escreva em “Observação desta réplica”.",
+      "O aviso “Falta conferir o volume de N amostras” não impede salvar. Ele some quando todas as réplicas estiverem conferidas.",
+    ],
+    modules: ["Diário de campo", "Campanhas e resultados"],
+  },
+  {
     title: "Amostra que já está no Biolog não sai do Yva’e",
     summary:
       "Quem importa é o Biolog: um administrador, coordenador ou a supervisora toca em “Importar do Yva’e” lá, e só entra o que ainda não foi importado. Cada amostra leva as coordenadas, a hora e os parâmetros medidos no ponto, e o Biolog devolve um recibo. Com o selo “Já importada pelo Biolog”, o código fica fixo, a amostra não pode ser retirada aqui e as correções dela são feitas no Biolog.",
@@ -254,7 +267,8 @@ export const helpModules: HelpModule[] = [
           "Elas já vêm com o que não muda de um ponto para outro: água e branco com 250 mL, plâncton com 1000 L, conservante Longmire e armazenamento em Criobox. Tudo continua editável.",
           "O número de réplicas é livre: use “−” e “+” ao lado de Água, Branco e Plâncton para tirar ou acrescentar uma amostra naquele ponto. Para outro tipo (solo, ar, tecido), escolha o tipo e toque em “+ Amostra”.",
           "O branco é o controle negativo do ponto: tem código próprio (BR1) e não vira a réplica 6 da água. Não leva parâmetro medido.",
-          "Toque em Editar numa amostra para mudar profundidade (0 = superfície), volume, conservante, armazenamento, especificação e posição na caixa.",
+          "No cartão de cada amostra, confira o volume: toque em “Confirmar” se for o que está escrito, ou digite o volume filtrado. Nas amostras filtradas (água e branco), toque em “Começou” e “Terminou” na linha “Filtração”.",
+          "Toque em Editar numa amostra para mudar profundidade (0 = superfície), conservante, armazenamento, especificação e posição na caixa, anotar o código manual e escrever a observação da réplica.",
           "Conservante é uma lista: Álcool com congelamento, Álcool sem congelamento, Longmire, Sílica ou Outro. Em Outro, escreva qual.",
           "Escreva na etiqueta o código que aparece em cada amostra, por exemplo YVA-0136-071126-0905-AG1.",
         ],
@@ -297,6 +311,9 @@ export const helpModules: HelpModule[] = [
       { label: "Ler o GPS de novo", detail: "Atualiza só a posição, sem mexer na hora, e confere de novo o ponto mais próximo." },
       { label: "Usar este ponto", detail: "Troca o ponto do registro pelo ponto da campanha mais próximo do celular." },
       { label: "Situação do ponto", detail: "Planejado, Realizado, Não realizado, Realocado ou Bloqueado; aparece também no mapa." },
+      { label: "Confirmar (volume)", detail: "Marca que o volume escrito na réplica foi conferido. Digitar outro volume também conta como conferido; “Desfazer” volta a marcar como não conferido." },
+      { label: "Filtração: Começou / Terminou", detail: "Gravam a hora do celular no começo e no fim da filtração da réplica. A hora pode ser corrigida no campo que aparece." },
+      { label: "Condição da água no ponto", detail: "Turbidez a olho em quatro níveis e chuva nas últimas 24 horas. Vale para todas as réplicas do ponto." },
       { label: "Réplicas − e +", detail: "Tiram ou acrescentam uma amostra de Água, Branco ou Plâncton naquele ponto. O “−” tira a de maior número." },
       { label: "+ Amostra", detail: "Acrescenta uma amostra do tipo escolhido, copiando os dados da última do mesmo tipo." },
       { label: "Conservante", detail: "Lista com as opções da equipe; Longmire já vem marcado. Em Outro, escreva qual. Vai para a planilha do Biolog." },

@@ -104,6 +104,29 @@ Cada amostra guarda: código, tipo, profundidade em metros (0 = superfície), vo
 massa, especificação (ex.: filtro 0,45 µm), conservante, armazenamento e posição na
 caixa.
 
+**Rastreabilidade por réplica** (dezembro de 2026). Para o laboratório relacionar o
+volume filtrado, o tempo de filtração e a turbidez com a inibição da PCR, cada amostra
+guarda também:
+
+- **Volume conferido**: o volume já vem com o valor do padrão (250 mL para água e
+  branco). A equipe confirma com um toque ("Confirmar 250 mL") ou digita o volume que
+  passou pelo filtro; quem digita já conferiu. O que ninguém conferiu é gravado do
+  mesmo jeito, mas sai marcado como "não conferido" na tela e nas planilhas. Amostra
+  gravada antes desta regra conta como conferida quando o volume é diferente do padrão
+  (alguém digitou) e como não conferida quando é igual (não dá para saber).
+- **Filtração**: hora local do começo e do fim (`HH:MM`), pelos botões "Começou" e
+  "Terminou", só nos tipos que passam por filtro (água e branco). O app mostra os
+  minutos.
+- **Observação da réplica**: texto livre, até 500 caracteres (ex.: "filtro entupiu").
+
+E cada ponto (registro de campo) guarda a **condição da água**: turbidez a olho em
+quatro níveis (`clara`, `pouco_turva`, `turva`, `muito_turva`) e chuva nas últimas 24
+horas (`nao`, `fraca`, `forte`, `nao_sei`). A turbidez medida com aparelho continua
+sendo o parâmetro `Turbidez` (NTU), em "Parâmetros medidos".
+
+Tudo isso é opcional no banco (migração `20261211120000`) e segue para o Biolog só
+quando preenchido (ver `docs/integracao-biolog.md`).
+
 **Conservante** é um campo só desde a versão 2.0.9 (antes eram dois, "conservação"
 e "preservante", que diziam a mesma coisa). As opções são as que a equipe usa:
 
@@ -397,7 +420,11 @@ Como cada coluna é preenchida:
 - Colunas fixas de parâmetro (`Temp Ar (°C)`, `pH`…): a medição que vale para a
   amostra. Havendo mais de uma, fica a mais rasa.
 - `Observações`: município, local, situação do ponto, motivo da realocação, origem
-  da coordenada, ocorrência e o identificador do registro no Yva'e.
+  da coordenada, turbidez visual e chuva nas últimas 24 h (quando anotadas),
+  ocorrência e o identificador do registro no Yva'e. Antes disso, o que é da
+  réplica: código manual, "Volume conferido" ou "Volume não conferido" (só nas
+  amostras gravadas depois da regra), a filtração (`Filtração: 09:12 a 09:31 (19 min)`)
+  e a observação da réplica.
 - Aba `Parâmetros`: uma linha para cada medição de cada amostra a que ela se aplica
   (mesmo tipo e mesma profundidade; medição sem profundidade vale para todas).
 - Aba `Catálogo de parâmetros`: os parâmetros ativos e os desativados que têm

@@ -12,6 +12,7 @@ import {
 import { CollectionStartPanel, type CaptureFeedback } from "@/components/field-diary/collection-start";
 import { ParametersPanel, readingValueInputId } from "@/components/field-diary/parameters-panel";
 import { SamplesPanel } from "@/components/field-diary/samples-panel";
+import { WaterObservationPanel } from "@/components/field-diary/water-observation-panel";
 import { useCollectionDefaults } from "@/components/field-diary/use-collection-defaults";
 import { useEntryReadings } from "@/components/field-diary/use-entry-readings";
 import { useEntrySamples } from "@/components/field-diary/use-entry-samples";
@@ -787,6 +788,13 @@ export function FieldDiaryForm({
               onKeepSaved={() => entryReadings.reload(latestEntryRef.current.id ?? "")}
               onOverwriteSaved={entryReadings.overwriteSaved}
               onRetry={() => entryReadings.reload(latestEntryRef.current.id ?? "")}
+            />
+          </div>
+          <div className="min-w-0 md:col-span-2">
+            <WaterObservationPanel
+              turbidity={entry.waterTurbidity ?? ""}
+              rain={entry.rainLast24h ?? ""}
+              onChange={update}
             />
           </div>
           <Field label="Amostras e Réplicas (eDNA)">

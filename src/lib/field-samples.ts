@@ -11,6 +11,7 @@ import {
   COLLECTION_TEXT_MAX_LENGTH,
   FieldStandardError,
   SAMPLE_CODE_MAX_SEQUENCE,
+  buildProjectCollectionDefaults,
   buildSampleCode,
   isLegacySampleCode,
   conservationText,
@@ -31,6 +32,8 @@ export const SAMPLE_POSITION_MAX_LENGTH = 40;
 export const SAMPLE_MANUAL_CODE_MAX_LENGTH = 24;
 export const MAX_SAMPLE_DEPTH_M = 11000;
 export const MAX_SAMPLE_QUANTITY = 999999;
+/** Observação da réplica (ex.: "filtro entupiu aos 180 mL"). */
+export const SAMPLE_NOTES_MAX_LENGTH = 500;
 const LEGACY_TEXT_MAX_LENGTH = 120;
 
 /** Amostra como está gravada. */
@@ -62,6 +65,18 @@ export type FieldSample = {
    * Vazio = a equipe não usou.
    */
   manualCode?: string;
+  /**
+   * Volume conferido pela equipe: true = alguém conferiu (tocou em "Confirmar") ou digitou
+   * o volume; false = ficou o valor que o app sugeriu; null ou ausente = amostra gravada
+   * antes de existir a conferência (ver volumeCheckOf).
+   */
+  quantityConfirmed?: boolean | null;
+  /** Hora local (HH:MM) em que a filtração desta réplica começou; vazio = não anotada. */
+  filtrationStartTime?: string;
+  /** Hora local (HH:MM) em que a filtração desta réplica terminou; vazio = não anotada. */
+  filtrationEndTime?: string;
+  /** Observação desta réplica (ex.: filtro entupiu, trocou de filtro). */
+  notes?: string;
   /**
    * Quando a amostra saiu na planilha do Biolog. Daí em diante o código, o tipo e o
    * número dela não mudam mais. Vazio = ainda não exportada.
@@ -152,6 +167,14 @@ export type SampleDraft = {
   boxPosition: string;
   /** Código manual escrito no frasco ou no filtro; vazio = não tem. */
   manualCode?: string;
+  /** Volume conferido (ver FieldSample.quantityConfirmed). */
+  quantityConfirmed?: boolean | null;
+  /** Início da filtração, "HH:MM"; vazio = não anotado. */
+  filtrationStartTime?: string;
+  /** Fim da filtração, "HH:MM"; vazio = não anotado. */
+  filtrationEndTime?: string;
+  /** Observação desta réplica. */
+  notes?: string;
   /** Código já gravado na nuvem; vazio enquanto a amostra é nova. */
   savedCode: string;
   /**
@@ -295,7 +318,18 @@ export function addSampleDraft(
   const sequence = nextDraftSequence(drafts, sampleType);
   const sibling = [...drafts].reverse().find((draft) => draft.sampleType === sampleType);
   const draft: SampleDraft = sibling
-    ? { ...sibling, id: options.newId(), sequence, boxPosition: "", manualCode: "", savedCode: "", exportedAt: "", biolog: null }
+    ? {
+        ...sibling,
+        id: options.newId(),
+        sequence,
+        boxPosition: "",
+        manualCode: "",
+        // A réplica nova herda o volume da anterior só como sugestão: ainda falta conferir.
+        ...emptyTraceFields(),
+        savedCode: "",
+        exportedAt: "",
+        biolog: null,
+      }
     : draftFromDefaults(sampleType, sequence, options);
 
   return [...drafts, draft];
@@ -318,8 +352,14 @@ function draftFromDefaults(sampleType: SampleTypeId, sequence: number, options: 
     packaging: typeDefaults?.packaging ?? "",
     boxPosition: "",
     manualCode: "",
+    ...emptyTraceFields(),
     savedCode: "",
   };
+}
+
+/** Réplica nova: volume ainda não conferido, filtração e observação em branco. */
+function emptyTraceFields(): Pick<SampleDraft, "quantityConfirmed" | "filtrationStartTime" | "filtrationEndTime" | "notes"> {
+  return { quantityConfirmed: false, filtrationStartTime: "", filtrationEndTime: "", notes: "" };
 }
 
 /** "5 de Água, 1 de Branco e 1 de Plâncton", para dizer o que a campanha propõe. */
@@ -411,6 +451,12 @@ export function validateSampleDrafts(drafts: SampleDraft[], context: SampleCodeC
     if (!parseSampleNumber(draft.quantity, MAX_SAMPLE_QUANTITY).valid) {
       errors.push(`${name}: ${type.quantityLabel.toLowerCase()} deve ser um número em ${type.quantityUnit}.`);
     }
+
+    const filtrationProblem = filtrationTimeProblem(draft);
+
+    if (filtrationProblem) {
+      errors.push(`${name}: ${filtrationProblem}`);
+    }
   }
 
   const repeated = repeatedManualCode(drafts.map((draft) => draft.manualCode));
@@ -472,6 +518,7 @@ export function sampleDraftsToInputs(drafts: SampleDraft[], context: SampleCodeC
       packaging: cleanText(draft.packaging, COLLECTION_TEXT_MAX_LENGTH),
       boxPosition: cleanText(draft.boxPosition, SAMPLE_POSITION_MAX_LENGTH),
       manualCode: cleanManualCode(draft.manualCode),
+      ...traceFieldsOf(draft),
     };
   });
 }
@@ -489,6 +536,7 @@ export function samplesToDrafts(samples: FieldSample[]): SampleDraft[] {
     packaging: sample.packaging,
     boxPosition: sample.boxPosition,
     manualCode: sample.manualCode ?? "",
+    ...traceFieldsOf(sample),
     savedCode: sample.code,
     exportedAt: sample.exportedAt ?? "",
     biolog: sample.biolog ?? null,
@@ -576,6 +624,7 @@ export function normalizeSampleInput(value: unknown): SampleInput | null {
     packaging: cleanText(raw.packaging, COLLECTION_TEXT_MAX_LENGTH),
     boxPosition: cleanText(raw.boxPosition, SAMPLE_POSITION_MAX_LENGTH),
     manualCode: cleanManualCode(raw.manualCode),
+    ...traceFieldsOf(raw),
   };
 }
 
@@ -586,6 +635,149 @@ export function safeProjectCode(value: unknown): string | null {
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Volume conferido, tempo de filtração e observação de cada réplica
+// ---------------------------------------------------------------------------
+
+/** As chaves que o aparelho manda para estes dados (aparelho em versão anterior não manda nenhuma). */
+export const SAMPLE_TRACE_KEYS = ["quantityConfirmed", "filtrationStartTime", "filtrationEndTime", "notes"] as const;
+
+type SampleTraceFields = {
+  quantityConfirmed: boolean | null;
+  filtrationStartTime: string;
+  filtrationEndTime: string;
+  notes: string;
+};
+
+/** "HH:MM" válido, ou vazio. Aceita "9:05" e "09:05:30" e devolve "09:05". */
+export function cleanTimeOfDay(value: unknown): string {
+  const match = typeof value === "string" ? /^\s*(\d{1,2}):(\d{2})(?::\d{2})?\s*$/.exec(value) : null;
+
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {
+    return "";
+  }
+
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+/** Observação da réplica como é gravada: sem espaços nas pontas e no tamanho máximo. */
+export function cleanSampleNotes(value: unknown) {
+  return cleanText(value, SAMPLE_NOTES_MAX_LENGTH).trim();
+}
+
+/** Lê os quatro dados de onde vierem (formulário, nuvem ou corpo da requisição), já limpos. */
+export function traceFieldsOf(source: Partial<Record<(typeof SAMPLE_TRACE_KEYS)[number], unknown>>): SampleTraceFields {
+  return {
+    quantityConfirmed: typeof source.quantityConfirmed === "boolean" ? source.quantityConfirmed : null,
+    filtrationStartTime: cleanTimeOfDay(source.filtrationStartTime),
+    filtrationEndTime: cleanTimeOfDay(source.filtrationEndTime),
+    notes: cleanSampleNotes(source.notes),
+  };
+}
+
+/** O que impede gravar as horas da filtração, ou vazio. */
+export function filtrationTimeProblem(sample: { filtrationStartTime?: string; filtrationEndTime?: string }) {
+  const startText = String(sample.filtrationStartTime ?? "").trim();
+  const endText = String(sample.filtrationEndTime ?? "").trim();
+  const start = cleanTimeOfDay(startText);
+  const end = cleanTimeOfDay(endText);
+
+  if ((startText && !start) || (endText && !end)) {
+    return "a hora da filtração deve estar no formato 09:05.";
+  }
+
+  if (end && !start) {
+    return "falta a hora em que a filtração começou.";
+  }
+
+  if (start && end && end < start) {
+    return "a filtração não pode terminar antes de começar.";
+  }
+
+  return "";
+}
+
+/** Minutos entre o início e o fim da filtração; null enquanto faltar um dos dois. */
+export function filtrationMinutes(sample: { filtrationStartTime?: string; filtrationEndTime?: string }): number | null {
+  const start = cleanTimeOfDay(sample.filtrationStartTime);
+  const end = cleanTimeOfDay(sample.filtrationEndTime);
+
+  if (!start || !end || end < start) {
+    return null;
+  }
+
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+  return minutes(end) - minutes(start);
+}
+
+/** "09:12 a 09:31 (19 min)", "Começou 09:12", ou vazio. */
+export function describeFiltration(sample: { filtrationStartTime?: string; filtrationEndTime?: string }) {
+  const start = cleanTimeOfDay(sample.filtrationStartTime);
+  const end = cleanTimeOfDay(sample.filtrationEndTime);
+  const minutes = filtrationMinutes(sample);
+
+  if (start && end) {
+    return minutes === null ? `${start} a ${end}` : `${start} a ${end} (${minutes} min)`;
+  }
+
+  return start ? `Começou ${start}` : "";
+}
+
+/** Tipos de amostra que passam por filtro (onde se anota início e fim da filtração). */
+export function usesFiltration(sampleType: SampleTypeId) {
+  return sampleType === "water" || sampleType === "blank";
+}
+
+export type VolumeCheck = "conferido" | "nao_conferido" | "sem_volume";
+
+/**
+ * Situação do volume de uma amostra.
+ *  - sem volume gravado: "sem_volume";
+ *  - a equipe conferiu ou digitou: "conferido"; ficou o valor sugerido: "nao_conferido";
+ *  - amostra gravada antes de existir a conferência: vale "conferido" quando o volume é
+ *    diferente do sugerido pelo app (alguém digitou outro valor) e "nao_conferido" quando
+ *    é igual (não dá para saber se foi medido ou se ficou como veio). O sugerido é o do
+ *    padrão do projeto: 250 mL para água e branco, 1000 L para plâncton.
+ */
+export function volumeCheckOf(
+  sample: Pick<FieldSample, "sampleType" | "quantity"> & { quantityUnit?: string; quantityConfirmed?: boolean | null },
+): VolumeCheck {
+  if (sample.quantity === null || sample.quantity === undefined) {
+    return "sem_volume";
+  }
+
+  if (typeof sample.quantityConfirmed === "boolean") {
+    return sample.quantityConfirmed ? "conferido" : "nao_conferido";
+  }
+
+  const type = getSampleType(sample.sampleType);
+  const suggested = STANDARD_DEFAULT_QUANTITY[sample.sampleType] ?? null;
+  const quantity = convertQuantity(sample.quantity, sample.quantityUnit || type.quantityUnit, type.quantityUnit);
+
+  return suggested !== null && quantity === suggested ? "nao_conferido" : "conferido";
+}
+
+/** O mesmo para uma amostra do formulário (volume ainda em texto). */
+export function volumeCheckOfDraft(draft: SampleDraft): VolumeCheck {
+  return volumeCheckOf({
+    sampleType: draft.sampleType,
+    quantity: parseSampleNumber(draft.quantity, MAX_SAMPLE_QUANTITY).value,
+    quantityConfirmed: draft.quantityConfirmed,
+  });
+}
+
+export const VOLUME_NOT_CHECKED_LABEL = "não conferido";
+
+/** Quantas amostras ainda estão com o volume sem conferir. */
+export function countVolumesNotChecked(drafts: SampleDraft[]) {
+  return drafts.filter((draft) => volumeCheckOfDraft(draft) === "nao_conferido").length;
+}
+
+const STANDARD_DEFAULT_QUANTITY: Record<SampleTypeId, number | null> = Object.fromEntries(
+  Object.entries(buildProjectCollectionDefaults().sampleTypes).map(([id, defaults]) => [id, defaults.quantity]),
+) as Record<SampleTypeId, number | null>;
 
 // ---------------------------------------------------------------------------
 // Código repetido
@@ -684,12 +876,16 @@ export function legacyFieldsPatch(
 type SampleDetails = Pick<
   FieldSample,
   "sampleType" | "depthM" | "quantity" | "conservation" | "packaging" | "specification" | "boxPosition"
-> & { preservative?: string; quantityUnit?: string };
+> & { preservative?: string; quantityUnit?: string; quantityConfirmed?: boolean | null };
 
-/** "Superfície · 250 mL · Longmire · Criobox · eDNA". */
+/**
+ * "Superfície · 250 mL · Longmire · Criobox · eDNA". O volume que ninguém conferiu sai
+ * marcado: "250 mL (não conferido)".
+ */
 export function describeSampleDetails(sample: SampleDetails) {
   const type = getSampleType(sample.sampleType);
   const unit = sample.quantityUnit || type.quantityUnit;
+  const unchecked = volumeCheckOf(sample) === "nao_conferido" ? ` (${VOLUME_NOT_CHECKED_LABEL})` : "";
 
   return [
     type.usesDepth && sample.depthM !== null
@@ -697,7 +893,7 @@ export function describeSampleDetails(sample: SampleDetails) {
         ? "Superfície"
         : `${numberToInput(sample.depthM)} m de profundidade`
       : "",
-    sample.quantity !== null ? `${numberToInput(sample.quantity)} ${unit}` : "",
+    sample.quantity !== null ? `${numberToInput(sample.quantity)} ${unit}${unchecked}` : "",
     conservationText(sample.conservation, sample.preservative),
     sample.packaging,
     sample.specification,
@@ -713,6 +909,7 @@ export function describeSampleDraft(draft: SampleDraft) {
     sampleType: draft.sampleType,
     depthM: parseSampleNumber(draft.depthM, MAX_SAMPLE_DEPTH_M).value,
     quantity: parseSampleNumber(draft.quantity, MAX_SAMPLE_QUANTITY).value,
+    quantityConfirmed: draft.quantityConfirmed,
     conservation: draft.conservation,
     preservative: draft.preservative.trim(),
     packaging: draft.packaging.trim(),
