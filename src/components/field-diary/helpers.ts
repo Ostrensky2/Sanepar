@@ -1,3 +1,4 @@
+import { pointDistanceReasonError } from "@/lib/point-confirmation";
 import type { FieldDiaryEntry, FieldDiaryPayload } from "@/lib/field-diary";
 import { fieldDiaryRuleErrors } from "@/lib/field-diary-validation";
 import {
@@ -139,7 +140,8 @@ export function validateEntry(entry: FieldDiaryPayload) {
     (entry.photos ?? []).length > 0;
 
   if (!hasOperationalData) return "Informe ao menos um dado operacional do registro.";
-  return fieldDiaryRuleErrors(entry)[0] ?? "";
+  // Coleta registrada fora do raio do ponto só é salva com justificativa.
+  return fieldDiaryRuleErrors(entry)[0] ?? pointDistanceReasonError(entry) ?? "";
 }
 
 export function buildFieldDiaryPointOptions(points: Array<{waterBody?: string; code?: string; municipality?: string}>) {

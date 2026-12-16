@@ -5,11 +5,16 @@ import {
   applySuggestedSequences,
   buildDefaultSampleDrafts,
   cleanManualCode,
+  cleanTimeOfDay,
+  countVolumesNotChecked,
   describeDefaultSamples,
+  describeFiltration,
   describeSampleCounts,
   describeSampleDetails,
   describeSampleDraft,
   exportedDateLabel,
+  filtrationMinutes,
+  filtrationTimeProblem,
   lastRemovableSample,
   legacyFieldsFromCodes,
   legacyFieldsFromSamples,
@@ -23,7 +28,10 @@ import {
   sampleDraftsToInputs,
   sampleInputsToDrafts,
   samplesToDrafts,
+  usesFiltration,
   validateSampleDrafts,
+  volumeCheckOf,
+  volumeCheckOfDraft,
   type FieldSample,
   type SampleDraft,
 } from "@/lib/field-samples";
@@ -303,6 +311,10 @@ describe("conferência antes de gravar", () => {
       packaging: "Isopor com gelo",
       boxPosition: "A3",
       manualCode: "407 r1",
+      quantityConfirmed: null,
+      filtrationStartTime: "",
+      filtrationEndTime: "",
+      notes: "",
     });
     // Tecido não tem profundidade: o que estiver digitado não é gravado.
     expect(tissue).toMatchObject({ code: "YVA-0136-071126-0905-TE1", depthM: null, quantity: null, quantityUnit: "g", manualCode: "" });
@@ -470,7 +482,20 @@ describe("amostra vinda de fora (corpo da requisição)", () => {
       packaging: "Isopor com gelo",
       boxPosition: "A1",
       manualCode: "407-R1",
+      // Aparelho que não manda a conferência do volume, a filtração nem a observação: vale "não informado".
+      quantityConfirmed: null,
+      filtrationStartTime: "",
+      filtrationEndTime: "",
+      notes: "",
     });
+    expect(
+      normalizeSampleInput({ ...valid, quantityConfirmed: true, filtrationStartTime: "9:12", filtrationEndTime: "09:31:40", notes: "  Filtro entupiu " }),
+    ).toMatchObject({ quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu" });
+    expect(normalizeSampleInput({ ...valid, quantityConfirmed: "sim", filtrationStartTime: "25:00", notes: "x".repeat(600) })).toMatchObject({
+      quantityConfirmed: null,
+      filtrationStartTime: "",
+    });
+    expect(normalizeSampleInput({ ...valid, notes: "x".repeat(600) })?.notes).toHaveLength(500);
     expect(normalizeSampleInput({ ...valid, preservative: undefined })?.preservative).toBe("");
     // Aparelho ainda na versão anterior não manda o código manual: vale vazio.
     expect(normalizeSampleInput({ ...valid, manualCode: undefined })?.manualCode).toBe("");
@@ -574,8 +599,12 @@ describe("resumo de uma amostra em uma linha", () => {
     expect(describeSampleDraft(draft({ boxPosition: "A3" }))).toBe(
       "Superfície · 1000 mL · Filtro congelado · Isopor com gelo · eDNA · Posição A3",
     );
-    expect(describeSampleDraft(draft({ conservation: "LONGMIRE", packaging: "Criobox", quantity: "250" }))).toBe(
+    expect(describeSampleDraft(draft({ conservation: "LONGMIRE", packaging: "Criobox", quantity: "250", quantityConfirmed: true }))).toBe(
       "Superfície · 250 mL · Longmire · Criobox · eDNA",
+    );
+    // O volume que ninguém conferiu sai marcado, na tela e nas planilhas.
+    expect(describeSampleDraft(draft({ conservation: "LONGMIRE", packaging: "Criobox", quantity: "250", quantityConfirmed: false }))).toBe(
+      "Superfície · 250 mL (não conferido) · Longmire · Criobox · eDNA",
     );
     expect(describeSampleDraft(draft({ conservation: "OUTRO", preservative: " RNAlater " }))).toBe(
       "Superfície · 1000 mL · RNAlater · Isopor com gelo · eDNA",
@@ -616,5 +645,109 @@ describe("resumo de uma amostra em uma linha", () => {
         boxPosition: "",
       }),
     ).toBe("");
+  });
+});
+
+describe("volume conferido, filtração e observação de cada réplica", () => {
+  it("amostra nova nasce com o volume do padrão ainda não conferido e sem filtração anotada", () => {
+    const drafts = buildDefaultSampleDrafts(options());
+
+    expect(drafts).toHaveLength(7);
+    expect(drafts.every((item) => item.quantityConfirmed === false && !item.filtrationStartTime && !item.filtrationEndTime && !item.notes)).toBe(true);
+    expect(countVolumesNotChecked(drafts)).toBe(7);
+  });
+
+  it("a réplica acrescentada copia o volume da anterior só como sugestão: falta conferir, e a filtração é dela", () => {
+    const first = draft({ quantity: "180", quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu" });
+    const [, added] = addSampleDraft([first], "water", options());
+
+    expect(added).toMatchObject({ quantity: "180", quantityConfirmed: false, filtrationStartTime: "", filtrationEndTime: "", notes: "" });
+  });
+
+  it("diz se o volume foi conferido, inclusive nas amostras gravadas antes da regra", () => {
+    const water = { sampleType: "water" as const, quantityUnit: "mL" };
+
+    expect(volumeCheckOf({ ...water, quantity: 250, quantityConfirmed: true })).toBe("conferido");
+    expect(volumeCheckOf({ ...water, quantity: 180, quantityConfirmed: false })).toBe("nao_conferido");
+    expect(volumeCheckOf({ ...water, quantity: null, quantityConfirmed: true })).toBe("sem_volume");
+    // Gravada antes da regra: igual ao sugerido não dá para saber; diferente, alguém digitou.
+    expect(volumeCheckOf({ ...water, quantity: 250 })).toBe("nao_conferido");
+    expect(volumeCheckOf({ ...water, quantity: 250, quantityConfirmed: null })).toBe("nao_conferido");
+    expect(volumeCheckOf({ ...water, quantity: 180 })).toBe("conferido");
+    expect(volumeCheckOf({ sampleType: "blank", quantity: 250 })).toBe("nao_conferido");
+    expect(volumeCheckOf({ sampleType: "plankton", quantity: 1000, quantityUnit: "L" })).toBe("nao_conferido");
+    // Plâncton gravado em mL até a 2.0.8: 1 000 000 mL são os 1000 L do padrão.
+    expect(volumeCheckOf({ sampleType: "plankton", quantity: 1000000, quantityUnit: "mL" })).toBe("nao_conferido");
+    expect(volumeCheckOf({ sampleType: "plankton", quantity: 800, quantityUnit: "L" })).toBe("conferido");
+    // Tipo sem volume sugerido (tecido): qualquer valor foi digitado.
+    expect(volumeCheckOf({ sampleType: "tissue", quantity: 2.5 })).toBe("conferido");
+    expect(volumeCheckOfDraft(draft({ quantity: "", quantityConfirmed: false }))).toBe("sem_volume");
+    expect(volumeCheckOfDraft(draft({ quantity: "250", quantityConfirmed: undefined }))).toBe("nao_conferido");
+  });
+
+  it("lê a hora no formato 09:05 e recusa o que não é hora", () => {
+    expect(cleanTimeOfDay("09:05")).toBe("09:05");
+    expect(cleanTimeOfDay(" 9:05 ")).toBe("09:05");
+    expect(cleanTimeOfDay("09:05:59")).toBe("09:05");
+    expect(cleanTimeOfDay("24:00")).toBe("");
+    expect(cleanTimeOfDay("09:60")).toBe("");
+    expect(cleanTimeOfDay("0905")).toBe("");
+    expect(cleanTimeOfDay(null)).toBe("");
+  });
+
+  it("confere as horas da filtração e conta os minutos", () => {
+    expect(filtrationTimeProblem({ filtrationStartTime: "09:12", filtrationEndTime: "09:31" })).toBe("");
+    expect(filtrationTimeProblem({ filtrationStartTime: "09:12", filtrationEndTime: "" })).toBe("");
+    expect(filtrationTimeProblem({})).toBe("");
+    expect(filtrationTimeProblem({ filtrationStartTime: "09:31", filtrationEndTime: "09:12" })).toContain("antes de começar");
+    expect(filtrationTimeProblem({ filtrationStartTime: "", filtrationEndTime: "09:12" })).toContain("começou");
+    expect(filtrationTimeProblem({ filtrationStartTime: "9h12", filtrationEndTime: "" })).toContain("formato");
+
+    expect(filtrationMinutes({ filtrationStartTime: "09:12", filtrationEndTime: "09:31" })).toBe(19);
+    expect(filtrationMinutes({ filtrationStartTime: "09:12", filtrationEndTime: "09:12" })).toBe(0);
+    expect(filtrationMinutes({ filtrationStartTime: "09:12", filtrationEndTime: "" })).toBeNull();
+    expect(filtrationMinutes({ filtrationStartTime: "09:31", filtrationEndTime: "09:12" })).toBeNull();
+
+    expect(describeFiltration({ filtrationStartTime: "09:12", filtrationEndTime: "09:31" })).toBe("09:12 a 09:31 (19 min)");
+    expect(describeFiltration({ filtrationStartTime: "09:12", filtrationEndTime: "" })).toBe("Começou 09:12");
+    expect(describeFiltration({})).toBe("");
+  });
+
+  it("só água e branco passam por filtro", () => {
+    expect(usesFiltration("water")).toBe(true);
+    expect(usesFiltration("blank")).toBe(true);
+    expect(usesFiltration("plankton")).toBe(false);
+    expect(usesFiltration("tissue")).toBe(false);
+  });
+
+  it("não deixa gravar filtração que termina antes de começar", () => {
+    const errors = validateSampleDrafts([draft({ filtrationStartTime: "09:31", filtrationEndTime: "09:12" })], context);
+
+    expect(errors).toEqual(["Água 1: a filtração não pode terminar antes de começar."]);
+    expect(validateSampleDrafts([draft({ filtrationStartTime: "09:12", filtrationEndTime: "09:31" })], context)).toEqual([]);
+  });
+
+  it("manda para a nuvem o que a equipe anotou, e devolve igual ao formulário", () => {
+    const filled = draft({ quantity: "180", quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: " Filtro entupiu " });
+    const [input] = sampleDraftsToInputs([filled], context);
+
+    expect(input).toMatchObject({ quantity: 180, quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu" });
+    expect(sampleInputsToDrafts([input])[0]).toMatchObject({
+      quantity: "180", quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu",
+    });
+  });
+
+  it("amostra gravada antes da regra continua sem a marca enquanto ninguém mexer no volume", () => {
+    const saved: FieldSample = {
+      id: "00000000-0000-4000-8000-0000000000aa", entryId: "e1", code: "YVA-0136-071126-0905-AG1", projectCode: "YVA",
+      sampleType: "water", sequence: 1, depthM: 0, quantity: 250, quantityUnit: "mL", specification: "eDNA",
+      conservation: "LONGMIRE", preservative: "", packaging: "Criobox", boxPosition: "",
+    };
+    const [loaded] = samplesToDrafts([saved]);
+
+    expect(loaded.quantityConfirmed).toBeNull();
+    expect(sampleDraftsToInputs([loaded], context)[0].quantityConfirmed).toBeNull();
+    expect(describeSampleDetails(saved)).toBe("Superfície · 250 mL (não conferido) · Longmire · Criobox · eDNA");
+    expect(describeSampleDetails({ ...saved, quantity: 180 })).toBe("Superfície · 180 mL · Longmire · Criobox · eDNA");
   });
 });

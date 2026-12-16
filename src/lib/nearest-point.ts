@@ -2,6 +2,10 @@
  * Ponto da campanha mais próximo do celular (retorno de campo de 13/11/2026: "quando
  * aperta para ler o GPS, ele não associa ao ponto mais próximo, igual é no IAGEN").
  *
+ * Desde dezembro de 2026 o GPS só sugere: quem define o ponto é a pessoa, confirmando
+ * a sugestão ou escolhendo outro na lista (ver lib/point-confirmation). O app nunca
+ * põe nem troca o ponto do registro sozinho.
+ *
  * A lista de pontos com coordenada planejada vem de /api/field-diary/planned-points,
  * só para quem registra coleta, e fica guardada no aparelho para funcionar sem sinal.
  * A lista do formulário (/api/field-diary/point-options) continua sem coordenadas.
@@ -20,6 +24,7 @@ import {
   type PlannedCoordinateSource,
   type PlannedCoordinateTarget,
 } from "@/lib/planned-coordinate";
+import { POINT_RADIUS_DEFAULT_M } from "@/lib/point-confirmation";
 
 /** Ponto de coleta com a coordenada planejada, como o aparelho guarda. */
 export type CampaignPlannedPoint = {
@@ -33,12 +38,6 @@ export type CampaignPlannedPoint = {
 };
 
 export type NearestPoint = { point: CampaignPlannedPoint; distanceM: number };
-
-/**
- * Sem ponto escolhido, o app escolhe sozinho o mais próximo se o celular estiver a
- * até esta distância dele. Mais longe, só sugere (a pessoa toca para usar).
- */
-export const NEAREST_POINT_AUTO_MAX_M = 1000;
 
 /** Lista para o aparelho: um ponto por campanha, SIA e local, só os que têm coordenada. */
 export function buildCampaignPlannedPoints(points: PlannedCoordinateSource[]): CampaignPlannedPoint[] {
@@ -123,19 +122,26 @@ export function plannedCoordinateFromList(
 /**
  * O ponto mais próximo do celular. Vale a campanha do registro; se ela não tem
  * nenhum ponto com coordenada, valem os das outras campanhas.
+ *
+ * `sameCampaignAs`: a lista já foi filtrada (ex.: só os pontos dentro do raio) e a
+ * campanha que vale é a deste ponto, escolhida antes com a lista inteira.
  */
 export function findNearestPoint(
   points: CampaignPlannedPoint[],
   gps: Pick<GpsReading, "latitude" | "longitude">,
   campaign: Pick<PlannedCoordinateTarget, "campaignId" | "campaignName">,
+  options: { sameCampaignAs?: CampaignPlannedPoint } = {},
 ): NearestPoint | null {
-  const campaignKey = campaignIdentityKey(campaign.campaignId, campaign.campaignName);
+  const campaignKey = options.sameCampaignAs
+    ? campaignIdentityKey(null, options.sameCampaignAs.campaign)
+    : campaignIdentityKey(campaign.campaignId, campaign.campaignName);
   const ofCampaign = campaignKey
     ? points.filter((point) => campaignIdentityKey(null, point.campaign) === campaignKey)
     : [];
+  const candidates = options.sameCampaignAs ? ofCampaign : ofCampaign.length ? ofCampaign : points;
   let nearest: NearestPoint | null = null;
 
-  for (const point of ofCampaign.length ? ofCampaign : points) {
+  for (const point of candidates) {
     const distanceM = distanceMeters(gps, point);
 
     if (!nearest || distanceM < nearest.distanceM) {
@@ -151,21 +157,27 @@ export type NearestPointDecision =
   | { kind: "none" }
   /** O ponto escolhido é o mais próximo. */
   | { kind: "same"; nearest: NearestPoint }
-  /** Nenhum ponto escolhido e o celular está perto de um: o app escolhe. */
-  | { kind: "select"; nearest: NearestPoint }
-  /** O app sugere o ponto mais próximo e a pessoa decide. */
+  /** Nenhum ponto escolhido e o celular está dentro do raio de um: o app sugere e a pessoa confirma. */
+  | { kind: "confirm"; nearest: NearestPoint; radiusM: number }
+  /** Nenhum ponto escolhido e o celular está fora do raio de todos: a pessoa escolhe na lista. */
+  | { kind: "outside"; nearest: NearestPoint; radiusM: number }
+  /** Ponto já escolhido, longe do celular, e outro está mais perto: o app sugere trocar. */
   | { kind: "suggest"; nearest: NearestPoint };
 
 /**
- * O que fazer com o ponto do registro depois de ler o GPS. Sem ponto escolhido, o
- * mais próximo entra sozinho (até NEAREST_POINT_AUTO_MAX_M). Com ponto escolhido, o
- * app só sugere trocar quando o celular está longe dele e outro ponto está mais perto:
- * o que a pessoa escolheu não é trocado sem ela ver.
+ * O que fazer com o ponto do registro depois de ler o GPS. O app nunca põe nem troca
+ * o ponto sozinho: no máximo sugere, e a pessoa confirma com um toque.
+ *
+ * Sem ponto escolhido, sugere o mais próximo entre os que têm o celular dentro do
+ * raio (`radiusFor`; a incerteza do GPS conta a favor). Com ponto escolhido, só sugere
+ * trocar quando o celular está longe dele e outro ponto, dentro do raio, está mais perto.
  */
 export function decideNearestPoint(input: {
   points: CampaignPlannedPoint[];
   gps: GpsReading;
   entry: PlannedCoordinateTarget;
+  /** Raio de cada ponto, em metros. Sem a função, vale o raio padrão. */
+  radiusFor?: (point: CampaignPlannedPoint) => number;
 }): NearestPointDecision {
   const nearest = findNearestPoint(input.points, input.gps, input.entry);
 
@@ -173,17 +185,30 @@ export function decideNearestPoint(input: {
     return { kind: "none" };
   }
 
+  const radiusFor = input.radiusFor ?? (() => POINT_RADIUS_DEFAULT_M);
   const accuracyM = Number.isFinite(input.gps.accuracyM) ? Math.max(0, Number(input.gps.accuracyM)) : 0;
   const hasPoint = Boolean(String(input.entry.sia ?? "").trim() || String(input.entry.locationName ?? "").trim());
+  // Com raio próprio por ponto, o mais próximo de todos pode estar fora do raio dele
+  // e o segundo, dentro do seu: vale o mais próximo entre os que estão dentro do raio.
+  const withinRadius = findNearestPoint(
+    input.points.filter((point) => distanceMeters(input.gps, point) - accuracyM <= radiusFor(point)),
+    input.gps,
+    input.entry,
+    { sameCampaignAs: nearest.point },
+  );
 
   if (!hasPoint) {
-    return nearest.distanceM - accuracyM <= NEAREST_POINT_AUTO_MAX_M
-      ? { kind: "select", nearest }
-      : { kind: "suggest", nearest };
+    return withinRadius
+      ? { kind: "confirm", nearest: withinRadius, radiusM: radiusFor(withinRadius.point) }
+      : { kind: "outside", nearest, radiusM: radiusFor(nearest.point) };
   }
 
   if (isSamePoint(nearest.point, input.entry)) {
     return { kind: "same", nearest };
+  }
+
+  if (!withinRadius || isSamePoint(withinRadius.point, input.entry)) {
+    return { kind: "none" };
   }
 
   const current = plannedCoordinateFromList(input.points, input.entry);
@@ -191,8 +216,8 @@ export function decideNearestPoint(input: {
   const isFarFromCurrent =
     currentDistanceM === null || currentDistanceM - accuracyM > RELOCATION_WARNING_DISTANCE_M;
 
-  return isFarFromCurrent && (currentDistanceM === null || nearest.distanceM < currentDistanceM)
-    ? { kind: "suggest", nearest }
+  return isFarFromCurrent && (currentDistanceM === null || withinRadius.distanceM < currentDistanceM)
+    ? { kind: "suggest", nearest: withinRadius }
     : { kind: "none" };
 }
 

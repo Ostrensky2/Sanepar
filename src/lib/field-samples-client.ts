@@ -3,7 +3,13 @@
  * (rota /api/field-diary/samples). As regras ficam em lib/field-samples.
  */
 
-import { type BiologStatus, type FieldSample, type SampleCodeConflict, type SampleInput } from "@/lib/field-samples";
+import {
+  traceFieldsOf,
+  type BiologStatus,
+  type FieldSample,
+  type SampleCodeConflict,
+  type SampleInput,
+} from "@/lib/field-samples";
 import { conservationTypes, isSampleTypeId } from "@/lib/field-standard";
 import { isTransientStatus } from "@/lib/field-diary";
 
@@ -173,6 +179,7 @@ export function readSamples(value: unknown): FieldSample[] {
       packaging: typeof raw.packaging === "string" ? raw.packaging : "",
       boxPosition: typeof raw.boxPosition === "string" ? raw.boxPosition : "",
       manualCode: typeof raw.manualCode === "string" ? raw.manualCode : "",
+      ...traceFieldsOf(raw),
       exportedAt: typeof raw.exportedAt === "string" && raw.exportedAt ? raw.exportedAt : null,
       biolog: readBiologStatus(raw.biolog),
     });

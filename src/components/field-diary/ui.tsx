@@ -152,7 +152,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="type-label grid gap-2 text-slate-500">
+    <label className="type-label grid min-w-0 grid-cols-1 gap-2 text-slate-500">
       {label}{required ? " *" : ""}
       {children}
     </label>

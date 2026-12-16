@@ -15,6 +15,22 @@ import {
 } from "@/lib/field-diary-validation";
 import { captureRowColumns, normalizeGpsAccuracy, parseCoordinateSource } from "@/lib/collection-capture";
 import { classifyFieldDiaryImport, diffFieldDiaryEntries } from "@/lib/imports/conflict-detection";
+import {
+  POINT_CHECK_COLUMNS,
+  POINT_CHECK_KEYS,
+  cleanPointDistanceReason,
+  normalizePointDistance,
+  normalizeStoredPointRadius,
+  parsePointChoice,
+  pointCheckColumns,
+  pointDistanceReasonError,
+} from "@/lib/point-confirmation";
+import {
+  WATER_OBSERVATION_COLUMNS,
+  parseRainLast24h,
+  parseWaterTurbidity,
+  waterObservationColumns,
+} from "@/lib/water-observation";
 
 export const runtime = "nodejs";
 
@@ -41,6 +57,13 @@ type FieldDiaryRow = {
   municipality: string;
   activities: string[];
   water_visual_conditions: string[];
+  /** Só existem depois da migration 20261211120000 (turbidez visual e chuva nas últimas 24 h). */
+  planned_distance_m?: number | string | null;
+  point_radius_m?: number | string | null;
+  point_choice?: string | null;
+  point_distance_reason?: string | null;
+  water_turbidity?: string | null;
+  rain_last_24h?: string | null;
   has_occurrence: boolean;
   occurrence_type: string | null;
   occurrence_description: string | null;
@@ -146,6 +169,19 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
   const clientSendsCapture = Boolean(
     payload.entry && typeof payload.entry === "object" && "coordinateSource" in payload.entry,
   );
+  // O mesmo para a turbidez visual e a chuva nas últimas 24 h: quem não manda não apaga.
+  const clientSendsWaterObservation = Boolean(
+    payload.entry &&
+      typeof payload.entry === "object" &&
+      ("waterTurbidity" in payload.entry || "rainLast24h" in payload.entry),
+  );
+  // E para a confirmação do ponto (distância ao ponto planejado, raio, como o ponto foi
+  // definido e justificativa).
+  const clientSendsPointCheck = Boolean(
+    payload.entry &&
+      typeof payload.entry === "object" &&
+      POINT_CHECK_KEYS.some((key) => key in (payload.entry as object)),
+  );
   const normalized = normalizeFieldDiaryEntry(payload.entry);
 
   if (!normalized) {
@@ -163,6 +199,16 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
 
   if (ruleErrors.length) {
     return NextResponse.json({ error: ruleErrors.join(" ") }, { status: 400 });
+  }
+
+  // Coleta registrada fora do raio do ponto só entra com justificativa. Vale para o
+  // aparelho que já conhece a regra; registro de versão anterior não traz a distância.
+  const pointDistanceError = clientSendsPointCheck
+    ? pointDistanceReasonError({ ...normalized, executionStatus: rawExecutionStatus })
+    : null;
+
+  if (pointDistanceError) {
+    return NextResponse.json({ error: pointDistanceError }, { status: 400 });
   }
 
   // Edição manual no app promove o registro a "corrigido": passa a ter prioridade
@@ -203,22 +249,39 @@ async function writeEntry(request: Request, mode: "insert" | "upsert") {
     applyCaptureFromOlderClient(rowToSave, entry, previousEntry);
   }
 
+  // Aparelho numa versão anterior não conhece a turbidez visual nem a chuva nas últimas
+  // 24 h: as colunas saem do comando e o banco fica com o que já tinha.
+  let rowForDatabase: Record<string, unknown> = clientSendsWaterObservation
+    ? rowToSave
+    : withoutColumns(rowToSave, WATER_OBSERVATION_COLUMNS);
+
+  // O mesmo para a confirmação do ponto. Se esse aparelho mudou o ponto ou a coordenada,
+  // a distância gravada deixou de valer e é apagada (ver pointCheckFromOlderClient).
+  if (!clientSendsPointCheck && mode === "upsert") {
+    rowForDatabase = pointCheckFromOlderClient(rowForDatabase, entry, previousEntry);
+  }
+
   let result = await supabase
     .from("field_diary_entries")
-    .upsert(rowToSave, { onConflict: "id" })
+    .upsert(rowForDatabase, { onConflict: "id" })
     .select("*")
     .single<FieldDiaryRow>();
 
-  // Banco ainda sem as colunas de captura (migration não aplicada): o registro de
-  // campo não pode deixar de ser gravado por isso. Grava sem elas e avisa no log.
-  if (result.error && isMissingCaptureColumn(result.error)) {
-    console.warn("[field-diary] colunas de captura ausentes no banco; registro gravado sem elas", {
+  // Banco ainda sem colunas opcionais (migration não aplicada): o registro de campo não
+  // pode deixar de ser gravado por isso. Grava sem elas e avisa no log.
+  for (const group of OPTIONAL_COLUMN_GROUPS) {
+    if (!result.error || !isMissingColumn(result.error, group.columns)) {
+      continue;
+    }
+
+    console.warn(`[field-diary] colunas de ${group.name} ausentes no banco; registro gravado sem elas`, {
       entryId: entry.id,
       code: result.error.code,
     });
+    rowForDatabase = withoutColumns(rowForDatabase, group.columns);
     result = await supabase
       .from("field_diary_entries")
-      .upsert(withoutCaptureColumns(rowToSave), { onConflict: "id" })
+      .upsert(rowForDatabase, { onConflict: "id" })
       .select("*")
       .single<FieldDiaryRow>();
   }
@@ -272,19 +335,25 @@ const CAPTURE_COLUMNS = ["coordinate_source", "gps_accuracy_m", "collection_star
 
 type RowWithCapture = { [Column in (typeof CAPTURE_COLUMNS)[number]]?: unknown };
 
-function withoutCaptureColumns<Row extends RowWithCapture>(row: Row) {
-  const captureColumns: readonly string[] = CAPTURE_COLUMNS;
+/**
+ * Colunas que o banco pode ainda não ter (cada grupo veio numa migration). Se o banco
+ * reclamar de uma delas, o registro é gravado sem o grupo.
+ */
+const OPTIONAL_COLUMN_GROUPS: ReadonlyArray<{ name: string; columns: readonly string[] }> = [
+  { name: "captura", columns: CAPTURE_COLUMNS },
+  { name: "condição da água (turbidez visual e chuva)", columns: WATER_OBSERVATION_COLUMNS },
+  { name: "confirmação do ponto (distância, raio e justificativa)", columns: POINT_CHECK_COLUMNS },
+];
 
-  return Object.fromEntries(
-    Object.entries(row).filter(([column]) => !captureColumns.includes(column)),
-  ) as Omit<Row, (typeof CAPTURE_COLUMNS)[number]>;
+function withoutColumns(row: Record<string, unknown>, columns: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([column]) => !columns.includes(column)));
 }
 
-function isMissingCaptureColumn(error: { code?: string; message?: string }) {
+function isMissingColumn(error: { code?: string; message?: string }, columns: readonly string[]) {
   // PGRST204: coluna fora do cache de esquema do PostgREST; 42703: coluna inexistente.
   return (
     (error.code === "PGRST204" || error.code === "42703") &&
-    CAPTURE_COLUMNS.some((column) => String(error.message ?? "").includes(column))
+    columns.some((column) => String(error.message ?? "").includes(column))
   );
 }
 
@@ -314,6 +383,33 @@ function applyCaptureFromOlderClient(
   for (const column of CAPTURE_COLUMNS) {
     delete row[column];
   }
+}
+
+/**
+ * Gravação vinda de um aparelho que ainda não conhece a confirmação do ponto. Se o
+ * ponto e a coordenada não mudaram, o banco fica com o que já tinha (as colunas saem
+ * do comando). Se mudaram, a distância gravada era de outro ponto ou de outro lugar:
+ * é apagada, para o registro nunca mostrar uma distância que não é a dele.
+ */
+function pointCheckFromOlderClient(
+  row: Record<string, unknown>,
+  entry: FieldDiaryEntry,
+  previousEntry: FieldDiaryEntry | null,
+): Record<string, unknown> {
+  const same = (field: "latitude" | "longitude" | "sia" | "locationName" | "campaignId" | "campaignName") =>
+    String(previousEntry?.[field] ?? "").trim() === String(entry[field] ?? "").trim();
+  const unchanged =
+    Boolean(previousEntry) &&
+    same("latitude") &&
+    same("longitude") &&
+    same("sia") &&
+    same("locationName") &&
+    same("campaignId") &&
+    same("campaignName");
+
+  return unchanged
+    ? withoutColumns(row, POINT_CHECK_COLUMNS)
+    : { ...row, ...Object.fromEntries(POINT_CHECK_COLUMNS.map((column) => [column, null])) };
 }
 
 function describeDatabaseError(error: { code?: string; message?: string }) {
@@ -376,6 +472,15 @@ async function prepareInsertRow(
       ? { coordinateSource: entry.coordinateSource, gpsAccuracyM: entry.gpsAccuracyM ?? null }
       : {}),
     collectionStartedAt: entry.collectionStartedAt ?? merged.collectionStartedAt ?? null,
+    // A comparação com a planilha não olha estes dois: vale o que acabou de chegar, se veio.
+    waterTurbidity: entry.waterTurbidity || merged.waterTurbidity || "",
+    rainLast24h: entry.rainLast24h || merged.rainLast24h || "",
+    // A distância ao ponto planejado acompanha a coordenada de que foi medida.
+    ...(keptIncomingCoordinates
+      ? { plannedDistanceM: entry.plannedDistanceM ?? null, pointRadiusM: entry.pointRadiusM ?? null }
+      : {}),
+    pointChoice: entry.pointChoice ?? merged.pointChoice ?? null,
+    pointDistanceReason: entry.pointDistanceReason || merged.pointDistanceReason || "",
     id: existing.id,
   });
 }
@@ -401,6 +506,12 @@ function fromRow(row: FieldDiaryRow): FieldDiaryEntry {
     municipality: row.municipality,
     activities: row.activities,
     waterVisualConditions: row.water_visual_conditions,
+    waterTurbidity: parseWaterTurbidity(row.water_turbidity) ?? "",
+    rainLast24h: parseRainLast24h(row.rain_last_24h) ?? "",
+    plannedDistanceM: normalizePointDistance(row.planned_distance_m),
+    pointRadiusM: normalizeStoredPointRadius(row.point_radius_m),
+    pointChoice: parsePointChoice(row.point_choice),
+    pointDistanceReason: cleanPointDistanceReason(row.point_distance_reason),
     hasOccurrence: row.has_occurrence,
     occurrenceType: row.occurrence_type,
     occurrenceDescription: row.occurrence_description,
@@ -440,6 +551,8 @@ function toRow(entry: FieldDiaryEntry) {
     municipality: entry.municipality,
     activities: entry.activities,
     water_visual_conditions: entry.waterVisualConditions,
+    ...waterObservationColumns(entry),
+    ...pointCheckColumns(entry),
     has_occurrence: entry.hasOccurrence,
     occurrence_type: entry.hasOccurrence ? entry.occurrenceType || null : null,
     occurrence_description: entry.hasOccurrence ? entry.occurrenceDescription || null : null,

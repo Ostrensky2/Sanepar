@@ -16,7 +16,11 @@ export const coordinateSourceLabels: Record<CoordinateSource, string> = {
   manual: "Digitada",
 };
 
-/** A partir desta distância do ponto planejado o app sugere marcar "Realocado". */
+/**
+ * Com ponto já escolhido, o app só sugere outro ponto quando o celular está a mais
+ * disto do escolhido (ver lib/nearest-point). Quem diz se a coleta está longe demais
+ * do ponto planejado é a regra do raio (lib/point-confirmation).
+ */
 export const RELOCATION_WARNING_DISTANCE_M = 200;
 export const GPS_ACCURACY_MAX_M = 100000;
 /** Acima desta incerteza a leitura não serve como posição do ponto sem conferência. */
@@ -180,8 +184,6 @@ export type PositionCaptureResult = {
   patch: PositionCapturePatch;
   /** Mensagens para a pessoa, na ordem em que devem aparecer. */
   notices: string[];
-  /** Preenchido quando o GPS está longe do ponto planejado. */
-  farFromPlanned: { distanceM: number } | null;
   /** true quando a posição precisa de conferência (não veio do GPS ou veio imprecisa). */
   needsCoordinateCheck: boolean;
 };
@@ -194,7 +196,6 @@ export type PositionCaptureResult = {
 export function buildPositionCapture(input: PositionCaptureInput): PositionCaptureResult {
   const patch: PositionCapturePatch = {};
   const notices: string[] = [];
-  let farFromPlanned: PositionCaptureResult["farFromPlanned"] = null;
   let needsCoordinateCheck = false;
 
   if (input.gps) {
@@ -219,17 +220,7 @@ export function buildPositionCapture(input: PositionCaptureInput): PositionCaptu
       );
     }
 
-    if (input.planned) {
-      const distanceM = distanceMeters(input.gps, input.planned);
-
-      // A incerteza do GPS conta a favor: só avisa quando o aparelho está longe
-      // mesmo no melhor caso.
-      if (distanceM - (accuracyM ?? 0) > RELOCATION_WARNING_DISTANCE_M) {
-        farFromPlanned = { distanceM };
-      }
-    }
-
-    return { patch, notices, farFromPlanned, needsCoordinateCheck };
+    return { patch, notices, needsCoordinateCheck };
   }
 
   const reason = gpsProblemLabels[input.gpsProblem ?? "unavailable"];
@@ -258,7 +249,7 @@ export function buildPositionCapture(input: PositionCaptureInput): PositionCaptu
     );
   }
 
-  return { patch, notices, farFromPlanned, needsCoordinateCheck };
+  return { patch, notices, needsCoordinateCheck };
 }
 
 export type CollectionStartInput = TimeCaptureInput & PositionCaptureInput;

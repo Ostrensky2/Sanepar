@@ -134,6 +134,28 @@ describe("planilha para o Biolog: aba Amostras", () => {
     expect(String(sampleCell(sampleRows[1], "Observações"))).not.toContain("Código manual");
   });
 
+  it("o que a equipe anotou da réplica e da água do ponto vai nas observações; amostra antiga sai como sempre saiu", () => {
+    const { sampleRows } = build({
+      entries: [entry({ waterTurbidity: "muito_turva", rainLast24h: "forte" })],
+      samples: [
+        sample({ quantity: 180, quantityConfirmed: true, filtrationStartTime: "09:12", filtrationEndTime: "09:31", notes: "Filtro entupiu aos 180 mL" }),
+        sample({ code: "YVA-0136-071126-0905-AG2", sequence: 2, quantityConfirmed: false }),
+        sample({ code: "YVA-0136-071126-0905-AG3", sequence: 3 }),
+      ],
+    });
+    const notes = sampleRows.map((row) => String(sampleCell(row, "Observações")));
+
+    expect(sampleRows.map((row) => sampleCell(row, "Volume Filtrado (mL)"))[0]).toBe(180);
+    expect(notes[0]).toMatch(/^Volume conferido; Filtração: 09:12 a 09:31 \(19 min\); Observação da réplica: Filtro entupiu aos 180 mL; Município: /);
+    expect(notes[1]).toMatch(/^Volume não conferido; Município: /);
+    // Gravada antes da regra: nada sobre o volume.
+    expect(notes[2]).toMatch(/^Município: /);
+    for (const note of notes) {
+      expect(note).toContain("Turbidez visual: Muito turva; Chuva nas últimas 24 h: Chuva forte");
+    }
+    expect(String(sampleCell(build().sampleRows[0], "Observações"))).not.toMatch(/Turbidez visual|Chuva nas|Volume/);
+  });
+
   it("monta a linha de uma amostra de água com os padrões da campanha", () => {
     const { sampleRows } = build();
     const [row] = sampleRows;

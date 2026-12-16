@@ -17,7 +17,7 @@ import {
   type FieldParameter,
   type FieldReading,
 } from "@/lib/field-parameters";
-import { sortSamples, type FieldSample } from "@/lib/field-samples";
+import { describeFiltration, sortSamples, type FieldSample } from "@/lib/field-samples";
 import {
   biologConservation,
   conservationText,
@@ -29,6 +29,7 @@ import {
   type CollectionDefaults,
 } from "@/lib/field-standard";
 import { pointExecutionStatusLabels } from "@/lib/point-execution-status";
+import { rainLast24hLabel, waterTurbidityLabel } from "@/lib/water-observation";
 
 /** Cabeçalhos da aba "Amostras", na ordem. São os que o importador do Biolog reconhece. */
 export const BIOLOG_SAMPLE_COLUMNS = [
@@ -321,7 +322,8 @@ function buildSampleRow(
     Posição: sample.boxPosition,
     // O código manual (o que a equipe escreveu no frasco) vai na frente das observações:
     // a planilha do Biolog não tem coluna para ele, e "Código de Campo" é o código completo.
-    Observações: [sample.manualCode ? `Código manual: ${sample.manualCode}` : "", observationsOf(entry)]
+    // Depois dele, o que a equipe anotou da réplica (volume conferido, filtração, observação).
+    Observações: [sample.manualCode ? `Código manual: ${sample.manualCode}` : "", replicaNotesOf(sample), observationsOf(entry)]
       .filter(Boolean)
       .join("; "),
     Conservante: conservante || null,
@@ -461,6 +463,24 @@ function collectorsOf(entry: FieldDiaryEntry) {
   return members.length ? members.join("; ") : (entry.fieldTeamName || entry.createdByName || "").trim();
 }
 
+/**
+ * O que a equipe anotou desta réplica. Amostra gravada antes de existir a conferência do
+ * volume não ganha texto nenhum: a planilha dela sai como sempre saiu.
+ */
+function replicaNotesOf(sample: FieldSample) {
+  const filtration = describeFiltration(sample);
+
+  return [
+    typeof sample.quantityConfirmed === "boolean" && sample.quantity !== null
+      ? sample.quantityConfirmed ? "Volume conferido" : "Volume não conferido"
+      : "",
+    filtration ? `Filtração: ${filtration}` : "",
+    sample.notes ? `Observação da réplica: ${shorten(sample.notes)}` : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
 function observationsOf(entry: FieldDiaryEntry) {
   const status = effectiveExecutionStatus(entry);
   const source = parseCoordinateSource(entry.coordinateSource);
@@ -474,6 +494,8 @@ function observationsOf(entry: FieldDiaryEntry) {
     `Situação: ${pointExecutionStatusLabels[status]}`,
     status === "relocated" && entry.relocationReason ? `Motivo da realocação: ${shorten(entry.relocationReason)}` : "",
     source ? `Coordenada: ${coordinateSourceLabels[source]}` : "",
+    waterTurbidityLabel(entry.waterTurbidity) ? `Turbidez visual: ${waterTurbidityLabel(entry.waterTurbidity)}` : "",
+    rainLast24hLabel(entry.rainLast24h) ? `Chuva nas últimas 24 h: ${rainLast24hLabel(entry.rainLast24h)}` : "",
     entry.hasOccurrence ? `Ocorrência: ${shorten(occurrence) || "sim"}` : "",
     `Yva'e: ${entry.id}`,
   ]

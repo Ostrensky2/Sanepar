@@ -1,4 +1,5 @@
 import { digest } from "../tape/canonical";
+import { isOutsidePointRadius, pointDistanceJustification } from "@/lib/point-confirmation";
 
 /**
  * Contrato "yvae-biolog/1": como cada amostra de campo do Yva'e chega ao Biolog.
@@ -8,6 +9,11 @@ import { digest } from "../tape/canonical";
  * da coleta (campanha, ponto, data, hora, coordenadas, equipe, condições) com os
  * parâmetros ambientais medidos no ponto (pH, oxigênio dissolvido, temperatura...).
  * Funções puras: nada aqui consulta rede ou banco.
+ *
+ * Rastreabilidade por réplica (dezembro de 2026): o item ganhou campos OPCIONAIS, que só
+ * aparecem quando a equipe preencheu (volume conferido, tempo de filtração e observação
+ * da réplica; turbidez visual e chuva das últimas 24 h do ponto). Amostra sem esses dados
+ * sai exatamente como saía: o código de conferência (hash) dela não muda.
  */
 
 export const CONTRACT = "yvae-biolog/1";
@@ -80,6 +86,15 @@ export type SamplePayload = {
      * código da etiqueta. É um código alternativo da mesma amostra, nunca o definitivo.
      */
     manualCode: string | null;
+    /**
+     * Volume conferido pela equipe: true = conferiu no frasco ou digitou o volume; false =
+     * ficou o valor que o app sugere (250 mL). Ausente = amostra gravada antes desta regra.
+     */
+    quantityConfirmed?: boolean;
+    /** Filtração desta réplica, hora local HH:MM. Ausente = a equipe não anotou. */
+    filtration?: { startTime: string | null; endTime: string | null };
+    /** Observação da réplica (ex.: filtro entupiu). Ausente = sem observação. */
+    notes?: string;
   };
   collection: {
     fieldRecordId: string;
@@ -105,6 +120,26 @@ export type SamplePayload = {
     weather: string | null;
     accessibility: string | null;
     occurrence: { has: boolean | null; type: string | null; description: string | null };
+    /** Turbidez visual da água no ponto: clara, pouco_turva, turva ou muito_turva. Ausente = não anotada. */
+    turbidityVisual?: string;
+    /** Chuva nas últimas 24 horas no ponto: nao, fraca, forte ou nao_sei. Ausente = não anotada. */
+    rainLast24h?: string;
+    /**
+     * Confirmação do ponto. Ausente = o registro não tem a distância (anterior à regra,
+     * importado de planilha ou ponto sem coordenada planejada).
+     */
+    pointCheck?: {
+      /** Distância, em metros, entre a coordenada registrada e a planejada do ponto. */
+      plannedDistanceM: number;
+      /** Raio do ponto, em metros, que valia quando a distância foi medida. */
+      radiusM: number | null;
+      /** true = a coleta foi registrada fora do raio (já descontada a precisão do GPS). */
+      outsideRadius: boolean;
+      /** Como o ponto foi definido: sugestao_gps ou lista. */
+      choice: string | null;
+      /** Justificativa de quem coletou fora do raio. */
+      justification: string | null;
+    };
   };
   /** Parâmetros ambientais medidos no ponto (todas as profundidades). */
   parameters: Array<{
@@ -146,6 +181,20 @@ const rows = (value: unknown): Row[] =>
 export function buildPayload(row: SourceRow): SamplePayload {
   const s = row.sample;
   const e = row.entry ?? {};
+  const filtrationStart = text(s.filtration_start_time);
+  const filtrationEnd = text(s.filtration_end_time);
+  const notes = text(s.notes);
+  const turbidityVisual = text(e.water_turbidity);
+  const rainLast24h = text(e.rain_last_24h);
+  const plannedDistanceM = number(e.planned_distance_m);
+  const pointCheckEntry = {
+    plannedDistanceM,
+    pointRadiusM: number(e.point_radius_m),
+    gpsAccuracyM: number(e.gps_accuracy_m),
+    pointDistanceReason: text(e.point_distance_reason),
+    executionStatus: text(e.execution_status),
+    relocationReason: text(e.relocation_reason),
+  };
   return {
     sample: {
       code: String(s.sample_code),
@@ -162,6 +211,10 @@ export function buildPayload(row: SourceRow): SamplePayload {
       packaging: text(s.packaging),
       boxPosition: text(s.box_position),
       manualCode: text(s.manual_code),
+      // Os três seguintes só entram quando preenchidos (ver o comentário do contrato, no topo).
+      ...(typeof s.quantity_confirmed === "boolean" ? { quantityConfirmed: s.quantity_confirmed } : {}),
+      ...(filtrationStart || filtrationEnd ? { filtration: { startTime: filtrationStart, endTime: filtrationEnd } } : {}),
+      ...(notes ? { notes } : {}),
     },
     collection: {
       fieldRecordId: String(s.entry_id),
@@ -188,6 +241,19 @@ export function buildPayload(row: SourceRow): SamplePayload {
         type: text(e.occurrence_type),
         description: text(e.occurrence_description),
       },
+      ...(turbidityVisual ? { turbidityVisual } : {}),
+      ...(rainLast24h ? { rainLast24h } : {}),
+      ...(plannedDistanceM !== null
+        ? {
+            pointCheck: {
+              plannedDistanceM,
+              radiusM: pointCheckEntry.pointRadiusM,
+              outsideRadius: isOutsidePointRadius(pointCheckEntry),
+              choice: text(e.point_choice),
+              justification: pointDistanceJustification(pointCheckEntry) || null,
+            },
+          }
+        : {}),
     },
     parameters: rows(row.readings).map((reading) => ({
       parameterId: String(reading.parameter_id),

@@ -9,6 +9,13 @@
  * Nada aqui fala com banco ou tela: são só as definições e as funções puras.
  */
 
+import {
+  POINT_RADIUS_DEFAULT_M,
+  normalizePointRadius,
+  normalizePointRadiusExceptions,
+  type PointRadiusException,
+} from "@/lib/point-confirmation";
+
 export const FIELD_STANDARD_VERSION = "3";
 
 // ---------------------------------------------------------------------------
@@ -470,6 +477,13 @@ export type CollectionDefaults = {
    * aparecem no registro. O app abre uma linha para cada um ao iniciar a coleta.
    */
   fieldParameterIds: string[];
+  /**
+   * Raio de cada ponto, em metros: dentro dele o GPS sugere o ponto; coleta registrada
+   * fora dele só é salva com justificativa (ver lib/point-confirmation).
+   */
+  pointRadiusM: number;
+  /** Pontos com raio próprio (o SIA e o raio dele, em metros). */
+  pointRadiusExceptions: PointRadiusException[];
 };
 
 export function buildProjectCollectionDefaults(): CollectionDefaults {
@@ -502,6 +516,8 @@ export function buildProjectCollectionDefaults(): CollectionDefaults {
       plankton: { ...base, replicas: 1, quantity: 1000, depthM: 0 },
     },
     fieldParameterIds: [],
+    pointRadiusM: POINT_RADIUS_DEFAULT_M,
+    pointRadiusExceptions: [],
   };
 }
 
@@ -539,6 +555,9 @@ export function normalizeCollectionDefaults(value: unknown): CollectionDefaults 
       "fieldParameterIds" in value
         ? normalizeFieldParameterIds(value.fieldParameterIds)
         : [...fallback.fieldParameterIds],
+    // Padrões gravados antes da regra do raio ficam com o raio padrão e sem exceções.
+    pointRadiusM: normalizePointRadius(value.pointRadiusM, fallback.pointRadiusM),
+    pointRadiusExceptions: normalizePointRadiusExceptions(value.pointRadiusExceptions),
   };
 }
 
