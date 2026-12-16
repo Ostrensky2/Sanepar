@@ -2,7 +2,7 @@
 
 Data: 11/12/2026. Origem: projeto Yva'e (Sanepar), a pedido do Antonio depois da reunião de 11/12/2026 sobre rastreabilidade entre campo, laboratório e dados.
 
-Situação: **ainda não publicado no Yva'e**. Este adendo descreve o que o item da fila passa a levar quando a versão for publicada. Até lá nada muda no que o Biolog recebe.
+Situação: **publicado no Yva'e em 16/12/2026, na versão 2.2.0**. Este adendo descreve o que o item da fila passa a levar a partir dessa versão. As chaves novas só aparecem em coleta registrada depois da publicação; amostra anterior sai exatamente como saía.
 
 ## Por que
 

@@ -84,6 +84,19 @@ export const MAJOR_RELEASES: MajorRelease[] = [
     ],
     updates: [
       {
+        version: "2.2.0",
+        date: "16/12/2026",
+        items: [
+          "Volume por réplica: cada réplica guarda o volume efetivamente filtrado. Se filtrou o padrão, toque em “Confirmar 250 mL”; se filtrou outro volume, digite o valor (ex.: 180). Volume que ninguém confirmou é salvo do mesmo jeito, mas aparece como “não conferido”. Cada réplica também tem os botões “Começou” e “Terminou” da filtração e, em “Editar”, o campo “Observação desta réplica”.",
+          "Condição da água no ponto: turbidez a olho e chuva nas últimas 24 horas, anotadas uma vez por ponto, em dois toques.",
+          "Exportar › Diário (.xlsx) ganhou a aba “Por ponto (SIA)”: uma linha por ponto e coleta, com “Volume filtrado R1 (mL)” até R5 e “Volume filtrado do branco (mL)”. Volume não conferido sai em amarelo. A aba “Resumo agregado” passou a se chamar “Resumo por dia de campanha”.",
+          "GPS com confirmação: o GPS sugere o ponto mais próximo e mostra a distância até o ponto planejado, mas nunca troca o ponto sozinho; quem confirma é a pessoa. Cada ponto tem um raio (2 km por padrão, ajustável em Central de dados › Padrões de coleta › “Raio dos pontos”). Fora do raio, o registro só é salvo com uma justificativa ou com o ponto marcado como realocado.",
+          "Botão “Foto do ponto” no início da coleta: abre a câmera e guarda a foto em “Imagens da coleta”. Sem internet, a foto fica no aparelho e é enviada depois.",
+          "No celular, o formulário de campo não rola mais para o lado quando o nome do ponto é comprido.",
+          "Esses dados novos seguem para o Biolog junto com a amostra. Coleta já registrada e amostra já entregue ao Biolog não mudam.",
+        ],
+      },
+      {
         version: "2.1.9",
         date: "29/11/2026",
         items: [
