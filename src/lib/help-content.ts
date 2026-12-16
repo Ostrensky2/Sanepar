@@ -126,7 +126,7 @@ export const helpModules: HelpModule[] = [
     short: "Campo e resultados de cada campanha",
     icon: MapPin,
     purpose:
-      "Reúne tudo de uma campanha em duas abas: Campo (percurso, calendário e diário) e Resultados (índice de captação, metodologia 3.0, por campanha e por ponto).",
+      "Reúne tudo de uma campanha: Campo (percurso, calendário e diário), Fotos de campo (galeria única de todas as fotos, por dia de coleta) e Resultados (índice de captação, metodologia 3.0, por campanha e por ponto).",
     whenToUse: [
       "Use para ver o que foi coletado, onde e quando.",
       "Use para saber quais pontos da campanha pedem atenção primeiro e por quê.",
@@ -148,6 +148,15 @@ export const helpModules: HelpModule[] = [
           "Abra Por ponto e escolha o SIA.",
           "A ficha mostra o índice geral, as três categorias, os perfis de risco biológico operacional e sanitário e os efeitos documentados na amostra.",
           "O quadro “O mesmo ponto em cada campanha” mostra a nota de cada campanha lado a lado. Cada campanha é calculada à parte; nenhuma nota passa de uma campanha para outra.",
+        ],
+      },
+      {
+        title: "Ver todas as fotos de campo",
+        steps: [
+          "Abra Campanhas › Fotos de campo.",
+          "As fotos aparecem agrupadas pelo dia da coleta, das mais recentes para as mais antigas, com o ponto (SIA), a data e a hora em cada miniatura.",
+          "Filtre por campanha e por ponto (lista de pontos ou município). Clique numa foto para ampliar e ver campanha, local, equipe, coletores e legenda; as setas passam para a foto seguinte.",
+          "A galeria só reúne as fotos: elas continuam no Diário de campo, no mapa e na ficha do ponto como antes.",
         ],
       },
       {
@@ -758,7 +767,7 @@ export const generalTopics = [
 export function helpModuleForPath(path: string | null) {
   if (!path) return null;
   if (path === "/") return "Início";
-  if (path === "/campanhas/campo") return "Campanhas e resultados";
+  if (path === "/campanhas/campo" || path === "/campanhas/fotos") return "Campanhas e resultados";
   if (path === "/campanhas/resultados") return "Campanhas e resultados";
   if (path.startsWith("/resultados/")) return "Ciência e método";
   if (path === "/dados/diario-de-campo") return "Diário de campo";

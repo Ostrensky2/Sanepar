@@ -112,3 +112,12 @@ export async function campaignCoverMedia(campaign:number):Promise<Map<number,{id
   }
   return covers;
 }
+/** Todas as fotos revisadas do acervo guardadas na nuvem (galeria única de fotos de campo), sem as que têm conflito. */
+export async function attestedStorageMedia():Promise<{campaign:number;sia:number;date:string|null;storagePath:string}[]> {
+  const rows=await readAttestations();
+  if (!rows) return [];
+  const scopes=[...new Map(rows.map(r=>[`${r.campaign}|${r.sia}`,r] as const)).values()];
+  return scopes.flatMap(({campaign,sia})=>resolveAttestedMedia(rows,campaign,sia).items
+    .filter(item=>item.storagePath)
+    .map(item=>({campaign,sia,date:item.date,storagePath:item.storagePath as string})));
+}

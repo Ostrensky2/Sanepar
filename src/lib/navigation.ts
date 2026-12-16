@@ -11,6 +11,7 @@ import {
   CircleHelp,
   FlaskConical,
   House,
+  Images,
   LayoutDashboard,
   LineChart,
   ListChecks,
@@ -72,6 +73,22 @@ export const navigationItems: NavigationItem[] = [
     icon: CarFront,
     group: "consult",
     privilege: "nav.campaigns",
+    children: [
+      {
+        href: "/campanhas/campo",
+        label: "Campo",
+        summary: "percurso, calendário, pontos e diário de cada campanha",
+        headerTitle: "Campanhas",
+        icon: CarFront,
+      },
+      {
+        href: "/campanhas/fotos",
+        label: "Fotos de campo",
+        summary: "galeria única de todas as fotos de campo, por dia de coleta",
+        headerTitle: "Fotos de campo",
+        icon: Images,
+      },
+    ],
   },
   {
     href: "/campanhas/resultados",
